@@ -226,25 +226,28 @@ export function botRunner(bot, game, dt) {
   const ai = bot.ai2;
   let g = game.layerGrid(bot.grav);
 
-  // Smart gravity flip: dodge when hunter is dangerously close on same plane, or exposed to fire!
+  // Smart gravity flip: dodge hunter, stomp when right above/below hunter, or flip-smash opposite glass for turbo!
   ai.flipT -= dt;
   if (bot.flipCD <= 0 && ai.flipT <= 0) {
     const h = game.hunter;
     const hd = Math.hypot(h.x - bot.x, h.y - bot.y);
     const L = game.ai2[bot.grav], otherL = game.ai2[-bot.grav];
+    const oppG = game.layerGrid(-bot.grav);
     const i = tileIdx(g, bot);
     const exposed = !!L.los[i];
-    const sameClose = h.grav === bot.grav && hd < 4.8;
-    const oppSafer = !otherL.los[i] && otherL.init[i] < L.init[i] - 2.2;
+    const sameClose = h.grav === bot.grav && hd < 5.0;
+    const canStomp = h.grav !== bot.grav && hd <= CFG.FLIP_STOMP_R * 0.9 && hd > 0.8;
+    const overGlass = oppG.inner[i] && oppG.t[i];
+    const oppSafer = !otherL.los[i] && otherL.init[i] < L.init[i] - 2.0;
     const blocked = g.isWall(Math.floor(bot.x + Math.cos(bot.theta) * 0.7), Math.floor(bot.y + Math.sin(bot.theta) * 0.7));
-    if ((sameClose && (exposed || hd < 3.2 || blocked)) || (exposed && oppSafer)) {
+    if (canStomp || (sameClose && (exposed || hd < 3.4 || blocked)) || (overGlass && hd < 7.5 && bot.smashT <= 0) || (exposed && oppSafer)) {
       if (game.flip(bot)) {
         ai.wp = null;
-        ai.flipT = 0.6 + Math.random() * 0.9;
+        ai.flipT = 0.55 + Math.random() * 0.75;
         g = game.layerGrid(bot.grav);
       }
     } else {
-      ai.flipT = 0.25 + Math.random() * 0.35;
+      ai.flipT = 0.22 + Math.random() * 0.3;
     }
   }
 

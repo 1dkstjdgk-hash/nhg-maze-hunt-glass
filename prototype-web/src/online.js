@@ -268,8 +268,8 @@ export class OnlineGame extends Game {
       p.alive = !!(q[3] & 1);
       if (p !== me) { p.shieldT = q[3] & 2 ? 1 : 0; p.grav = q[3] & 4 ? -1 : 1; }
     });
-    const [x, y, dir, theta, skill, dashT, shieldT, boostT, grav, flipCD] = s.me;
-    Object.assign(me, { skill: SKILL_IDS[skill] ?? null, dashT, shieldT, boostT: boostT || 0, grav: grav || 1, flipCD: flipCD || 0 });
+    const [x, y, dir, theta, skill, dashT, shieldT, boostT, grav, flipCD, smashT, stunT] = s.me;
+    Object.assign(me, { skill: SKILL_IDS[skill] ?? null, dashT, shieldT, boostT: boostT || 0, grav: grav || 1, flipCD: flipCD || 0, smashT: smashT || 0, stunT: stunT || 0 });
     if (s.h && this.hunter) {
       const [ammo, fireCD, slowT, slowK, trapped, endTimer] = s.h;
       Object.assign(this, { slowT, slowK, trapped: !!trapped, endTimer });
@@ -459,7 +459,7 @@ export class OnlineGame extends Game {
       this.t += dt;
       for (const key of ['fireCD', 'slowT', 'pingT']) if (this[key] > 0) this[key] -= dt;
       const me = this.human;
-      for (const key of ['dashT', 'shieldT', 'dazeT']) if (me[key] > 0) me[key] = Math.max(0, me[key] - dt);
+      for (const key of ['dashT', 'shieldT', 'boostT', 'smashT', 'stunT', 'flipCD']) if (me[key] > 0) me[key] = Math.max(0, me[key] - dt);
       for (const s of this.objects.smokes) s.t = Math.max(0.01, s.end - this.t);
       this.readMouse(dt);
       if (this.paused) this.mouse = [0, 0, false];

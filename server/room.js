@@ -142,7 +142,7 @@ class Match extends Rules {
     const s = {
       m: 's', T: Math.round(this.now), st: this.state, r: this.round, t: r3(this.t), ack: seat.ack,
       p: this.players.map((p) => (this.shows(v, p) ? [r3(p.x), r3(p.y), r3(p.theta), (p.alive ? 1 : 0) + (p.shieldT > 0 ? 2 : 0) + (p.grav === -1 ? 4 : 0)] : 0)),
-      me: [r5(v.x), r5(v.y), v.dir, r5(v.theta), SKILL_IDS.indexOf(v.skill), r3(v.dashT), r3(v.shieldT), r3(v.boostT), v.grav, r3(v.flipCD)],
+      me: [r5(v.x), r5(v.y), v.dir, r5(v.theta), SKILL_IDS.indexOf(v.skill), r3(v.dashT), r3(v.shieldT), r3(v.boostT), v.grav, r3(v.flipCD), r3(v.smashT), r3(v.stunT)],
     };
     if (this.seesItem(v)) s.i = [this.item.x, this.item.y];
     if (this.hunter) {

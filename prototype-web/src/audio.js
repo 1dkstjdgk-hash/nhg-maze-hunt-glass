@@ -285,9 +285,17 @@ export class Sfx {
   /** Fast anti-gravity flip whoosh (floor <-> ceiling). */
   flip(at, toCeil = true) {
     const o = this.out(at, 0.45);
-    this.tone(o, 'sine', toCeil ? 170 : 520, toCeil ? 540 : 150, 0.22, 0.65);
-    this.tone(o, 'triangle', toCeil ? 340 : 780, toCeil ? 880 : 280, 0.18, 0.25, 0.02);
-    this.noise(o, 0.22, 0.55, 'bandpass', toCeil ? 500 : 2600, toCeil ? 2800 : 450, 0, 0.02, 1.6);
+    this.tone(o, 'sine', toCeil ? 170 : 520, toCeil ? 540 : 150, 0.2, 0.65);
+    this.tone(o, 'triangle', toCeil ? 340 : 780, toCeil ? 880 : 280, 0.16, 0.25, 0.02);
+    this.noise(o, 0.2, 0.55, 'bandpass', toCeil ? 500 : 2600, toCeil ? 2800 : 450, 0, 0.02, 1.6);
+  }
+
+  /** Punchy shockwave boom when landing a Flip-Smash or Flip-Stomp! */
+  stomp(at, heavy = false) {
+    const o = this.out(at, 0.6);
+    this.tone(o, 'sine', heavy ? 160 : 240, 38, heavy ? 0.34 : 0.22, heavy ? 1.0 : 0.75);
+    this.tone(o, 'triangle', heavy ? 660 : 880, heavy ? 1320 : 1480, 0.16, 0.35, 0.02);
+    this.noise(o, 0.18, 0.6, 'bandpass', 1200, 420, 0, 0.005, 1.2);
   }
 
   heart(v) {

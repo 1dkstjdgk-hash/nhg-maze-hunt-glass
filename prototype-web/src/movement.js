@@ -75,7 +75,7 @@ export function moveOnRails(e, dist, g, chooseDir) {
  * If `onGlass(x, y)` is provided and returns true for an inner glass tile, that tile is smashed instead of blocking.
  */
 export function moveFree(e, vx, vy, dt, g, r, onGlass = null) {
-  const n = Math.max(1, Math.ceil((Math.hypot(vx, vy) * dt) / 0.15));
+  const n = Math.max(1, Math.ceil((Math.hypot(vx, vy) * dt) / 0.12));
   for (let i = 0; i < n; i++) {
     e.x += (vx * dt) / n;
     e.y += (vy * dt) / n;

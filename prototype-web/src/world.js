@@ -81,6 +81,30 @@ function makeGlassTexture(fillRgba, edgeHex, glowRgba) {
   return t;
 }
 
+/** Procedural neon footprint guide projected onto floor/ceiling so opposite-layer glass walls are instantly readable! */
+function makeGuideTexture(edgeHex, fillRgba) {
+  const S = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, S, S);
+  c.fillStyle = fillRgba;
+  c.fillRect(10, 10, S - 20, S - 20);
+  // Diagonal target cross inside so you immediately know "Flip here = Glass Smash Turbo!"
+  c.strokeStyle = fillRgba;
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(16, 16); c.lineTo(S - 16, S - 16);
+  c.moveTo(S - 16, 16); c.lineTo(16, S - 16);
+  c.stroke();
+  c.strokeStyle = edgeHex;
+  c.lineWidth = 8;
+  c.strokeRect(8, 8, S - 16, S - 16);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 /** Dark architectural grid texture for the ceiling slab so Floor vs Ceiling is instantly recognizable. */
 function makeCeilingTexture(w, h) {
   const s = 32, cv = document.createElement('canvas');
@@ -232,21 +256,41 @@ export class World {
     const top = (this.topMat = new THREE.MeshLambertMaterial({ vertexColors: true, color: PAL.wallTop }));
     this.wallMat = [side, side, top, side, side, side];
 
-    // Translucent tempered glass materials: Cyan for Floor, Magenta for Ceiling.
+    // Translucent tempered glass materials: Cyan for Floor, Magenta for Ceiling (extra crisp visibility!).
     this.floorGlassMat = new THREE.MeshBasicMaterial({
-      map: makeGlassTexture('rgba(38, 217, 245, 0.24)', '#32ecff', 'rgba(130, 245, 255, 0.45)'),
+      map: makeGlassTexture('rgba(38, 217, 245, 0.30)', '#3ef2ff', 'rgba(150, 248, 255, 0.55)'),
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     this.ceilGlassMat = new THREE.MeshBasicMaterial({
-      map: makeGlassTexture('rgba(255, 69, 163, 0.25)', '#ff4da6', 'rgba(255, 150, 210, 0.45)'),
+      map: makeGlassTexture('rgba(255, 69, 163, 0.36)', '#ff5cb8', 'rgba(255, 165, 220, 0.60)'),
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    // Opposite-layer neon footprint guides projected on floor (magenta = ceiling glass above) & ceiling (cyan = floor glass below).
+    this.guideGeo = new THREE.PlaneGeometry(T * 0.94, T * 0.94);
+    this.guideGeo.rotateX(-Math.PI / 2);
+    this.floorGuideMat = new THREE.MeshBasicMaterial({
+      map: makeGuideTexture('#ff4da6', 'rgba(255, 69, 163, 0.16)'),
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ceilGuideMat = new THREE.MeshBasicMaterial({
+      map: makeGuideTexture('#32ecff', 'rgba(38, 217, 245, 0.16)'),
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ringGeo = new THREE.RingGeometry(0.75, 1, 40);
+    this.ringGeo.rotateX(-Math.PI / 2);
+    this.rings = [];
 
     this.theme = THEMES.ruins;
     this.scenery = new Scenery();
@@ -357,21 +401,28 @@ export class World {
     const outerWalls = new THREE.InstancedMesh(this.wallGeo, this.wallMat, Math.max(1, outerCount));
     outerWalls.count = outerCount;
     outerWalls.castShadow = outerWalls.receiveShadow = true;
+    outerWalls.frustumCulled = false;
 
     const innerSolid = new THREE.InstancedMesh(this.wallGeo, this.wallMat, Math.max(1, innerCount));
     innerSolid.count = innerCount;
     innerSolid.castShadow = innerSolid.receiveShadow = true;
+    innerSolid.frustumCulled = false;
 
     // Translucent glass instances for Phase 2 (floor = cyan, ceiling = magenta).
+    // IMPORTANT: frustumCulled = false so dynamically lifted ceiling instances are NEVER culled!
     const floorGlass = new THREE.InstancedMesh(this.glassGeo, this.floorGlassMat, Math.max(1, innerCount));
     const ceilGlass = new THREE.InstancedMesh(this.glassGeo, this.ceilGlassMat, Math.max(1, innerCount));
-    floorGlass.count = ceilGlass.count = innerCount;
-    floorGlass.visible = ceilGlass.visible = false;
-    floorGlass.renderOrder = 2;
-    ceilGlass.renderOrder = 2;
+    const floorGuides = new THREE.InstancedMesh(this.guideGeo, this.floorGuideMat, Math.max(1, innerCount));
+    const ceilGuides = new THREE.InstancedMesh(this.guideGeo, this.ceilGuideMat, Math.max(1, innerCount));
+    for (const mesh of [floorGlass, ceilGlass, floorGuides, ceilGuides]) {
+      mesh.count = innerCount;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+    }
 
     this.innerIdx = new Int32Array(g.w * g.h).fill(-1);
-    const m = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), tint = new THREE.Color();
+    const m = new THREE.Matrix4(), mGuideCeil = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), tint = new THREE.Color();
     let ok = 0, ik = 0;
     for (let y = 0; y < g.h; y++) {
       for (let x = 0; x < g.w; x++) {
@@ -383,6 +434,8 @@ export class World {
           innerSolid.setColorAt(ik, tint.setScalar(0.9 + 0.1 * Math.random()));
           floorGlass.setMatrixAt(ik, m);
           ceilGlass.setMatrixAt(ik, zero);
+          floorGuides.setMatrixAt(ik, zero);
+          ceilGuides.setMatrixAt(ik, mGuideCeil.makeTranslation((x + 0.5) * T, CFG.ROOM_H - 0.04, (y + 0.5) * T));
           this.innerIdx[idx] = ik++;
         } else {
           outerWalls.setMatrixAt(ok, m);
@@ -391,15 +444,16 @@ export class World {
         }
       }
     }
-    for (const mesh of [outerWalls, innerSolid, floorGlass, ceilGlass]) {
+    for (const mesh of [outerWalls, innerSolid, floorGlass, ceilGlass, floorGuides, ceilGuides]) {
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
     }
     this.outerWalls = outerWalls;
     this.innerSolid = innerSolid;
     this.floorGlass = floorGlass;
     this.ceilGlass = ceilGlass;
-    this.maze.add(floor, ceiling, outerWalls, innerSolid, floorGlass, ceilGlass, rim);
+    this.floorGuides = floorGuides;
+    this.ceilGuides = ceilGuides;
+    this.maze.add(floor, ceiling, outerWalls, innerSolid, floorGlass, ceilGlass, floorGuides, ceilGuides, rim);
 
     const R = Math.max(...line.map(([x, y]) => Math.hypot(x * T - W / 2, y * T - H / 2))) + 6;
     this.sun.position.set(W / 2 - 28 * K, 75 * K, H / 2 + 40 * K);
@@ -690,6 +744,11 @@ export class World {
       t.mesh.material.dispose();
     }
     this.tracers = [];
+    for (const r of this.rings) {
+      this.fx.remove(r.mesh);
+      r.mesh.material.dispose();
+    }
+    this.rings = [];
     this.dust.clear();
     this.sparks.clear();
     this.hx = this.hy = undefined;
@@ -775,20 +834,28 @@ export class World {
     const wallScaleY = lerp(1, CFG.ROOM_H / CFG.WALL_H, k);
     if (this.outerWalls) this.outerWalls.scale.y = wallScaleY;
     if (this.rim) this.rim.scale.z = wallScaleY;
-    // Fade opaque inner walls out and bring in cyan/magenta tempered glass + dark ceiling slab!
-    const inGlass = k > 0.25;
+    // Fade opaque inner walls out and bring in cyan/magenta tempered glass + guides + dark ceiling slab!
+    const inGlass = k > 0.2;
     if (this.innerSolid) this.innerSolid.visible = !inGlass;
     if (this.floorGlass) {
       this.floorGlass.visible = inGlass;
-      this.floorGlassMat.opacity = clamp((k - 0.2) * 1.25, 0, 0.96);
+      this.floorGlassMat.opacity = clamp((k - 0.15) * 1.25, 0, 0.96);
     }
     if (this.ceilGlass) {
       this.ceilGlass.visible = inGlass;
-      this.ceilGlassMat.opacity = clamp((k - 0.2) * 1.25, 0, 0.96);
+      this.ceilGlassMat.opacity = clamp((k - 0.15) * 1.25, 0, 0.96);
+    }
+    if (this.floorGuides) {
+      this.floorGuides.visible = inGlass;
+      this.floorGuideMat.opacity = clamp((k - 0.25) * 1.2, 0, 0.85);
+    }
+    if (this.ceilGuides) {
+      this.ceilGuides.visible = inGlass;
+      this.ceilGuideMat.opacity = clamp((k - 0.25) * 1.2, 0, 0.85);
     }
     if (this.ceiling) {
-      this.ceiling.visible = k > 0.35;
-      this.ceiling.material.opacity = clamp((k - 0.35) * 1.6, 0, 0.97);
+      this.ceiling.visible = k > 0.3;
+      this.ceiling.material.opacity = clamp((k - 0.3) * 1.6, 0, 0.96);
     }
     this.scenery.show(k);
     this.scene.background.copy(f.color);
@@ -885,23 +952,44 @@ export class World {
     this.floor.material.aoMap.dispose();
     this.floor.material.aoMap = floorShade(gridFloor);
 
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0), gm = new THREE.Matrix4();
     const liftedSet = new Set(list.map((w) => w.y * this.gw + w.x));
-    for (const idx of liftedSet) {
-      const ik = this.innerIdx[idx];
-      if (ik >= 0) this.floorGlass.setMatrixAt(ik, zero);
+    for (const w of list) {
+      const ik = this.innerIdx[w.y * this.gw + w.x];
+      if (ik < 0) continue;
+      this.floorGlass.setMatrixAt(ik, zero);
+      this.ceilGuides.setMatrixAt(ik, zero); // no floor glass here -> no cyan guide on ceiling
+      this.floorGuides.setMatrixAt(ik, gm.makeTranslation((w.x + 0.5) * T, 0.04, (w.y + 0.5) * T)); // magenta guide on floor!
     }
     this.floorGlass.instanceMatrix.needsUpdate = true;
+    this.ceilGuides.instanceMatrix.needsUpdate = true;
+    this.floorGuides.instanceMatrix.needsUpdate = true;
 
     this.lift = {
       t: 0,
       items: list.map((w) => ({
         x: w.x, y: w.y,
         ik: this.innerIdx[w.y * this.gw + w.x],
-        at: 0.08 + w.d * 0.028,
+        at: 0.04 + w.d * 0.022,
         done: false,
       })),
     };
+  }
+
+  /** Immediately snap all lifting ceiling glass walls to their final height when Phase 2 begins. */
+  finishLift() {
+    if (!this.lift) return;
+    const m = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const targetY = CFG.ROOM_H - CFG.WALL_H;
+    for (const w of this.lift.items) {
+      if (w.ik < 0) continue;
+      this.ceilGlass.setMatrixAt(w.ik, m.makeTranslation((w.x + 0.5) * T, targetY, (w.y + 0.5) * T));
+      this.innerSolid.setMatrixAt(w.ik, zero);
+      w.done = true;
+    }
+    this.ceilGlass.instanceMatrix.needsUpdate = true;
+    this.innerSolid.instanceMatrix.needsUpdate = true;
+    this.lift = null;
   }
 
   updateLift(dt) {
@@ -914,11 +1002,11 @@ export class World {
     for (const w of l.items) {
       if (w.done || w.ik < 0) continue;
       if (l.t < w.at) { left++; continue; }
-      const u = clamp((l.t - w.at) / 0.55, 0, 1);
+      const u = clamp((l.t - w.at) / 0.45, 0, 1);
       const y = ease(u) * targetY;
       this.ceilGlass.setMatrixAt(w.ik, m.makeTranslation((w.x + 0.5) * T, y, (w.y + 0.5) * T));
       changedCeil = true;
-      if (u >= 0.15) {
+      if (u >= 0.1) {
         this.innerSolid.setMatrixAt(w.ik, zero);
         changedSolid = true;
       }
@@ -930,14 +1018,19 @@ export class World {
     if (!left) this.lift = null;
   }
 
-  /** Shatter a single inner glass tile on layer (1 = floor cyan, -1 = ceiling magenta) into glittering shards! */
+  /** Shatter a single inner glass tile on layer (1 = floor cyan, -1 = ceiling magenta) + clear its guide! */
   shatterWall(layer, tx, ty) {
     const ik = this.innerIdx[ty * this.gw + tx];
     if (ik < 0) return;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const mesh = layer === -1 ? this.ceilGlass : this.floorGlass;
+    const guide = layer === -1 ? this.floorGuides : this.ceilGuides;
     mesh.setMatrixAt(ik, zero);
     mesh.instanceMatrix.needsUpdate = true;
+    if (guide) {
+      guide.setMatrixAt(ik, zero);
+      guide.instanceMatrix.needsUpdate = true;
+    }
 
     const cx = (tx + 0.5) * T, cz = (ty + 0.5) * T;
     const baseY = layer === -1 ? CFG.ROOM_H - CFG.WALL_H : 0;
@@ -1109,6 +1202,29 @@ export class World {
     g.rotation.z += (this.swayX || 0) * 1.5;
   }
 
+  /** Expanding 3D shockwave ring on floor or ceiling for Flip-Smash & Flip-Stomp! */
+  shockRing(x, grav, z, color, maxR = 6) {
+    const mesh = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.position.set(x * T, grav === -1 ? CFG.ROOM_H - 0.1 : 0.1, z * T);
+    this.fx.add(mesh);
+    this.rings.push({ mesh, t: 0, dur: 0.42, maxR });
+  }
+
+  updateRings(dt) {
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.t += dt;
+      const u = clamp(r.t / r.dur, 0, 1);
+      r.mesh.scale.setScalar(0.5 + ease(u) * r.maxR);
+      r.mesh.material.opacity = (1 - u) * 0.9;
+      if (u >= 1) {
+        this.fx.remove(r.mesh);
+        r.mesh.material.dispose();
+        this.rings.splice(i, 1);
+      }
+    }
+  }
+
   updateTracers(dt) {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
@@ -1163,7 +1279,7 @@ export class World {
       if (tw.t >= 1) this.camMode = tw.after;
     } else if (this.camMode === 'fps') {
       const h = game.human;
-      this.dashK = lerp(this.dashK, h.dashT > 0 || h.boostT > 0 ? 1 : 0, Math.min(1, dt * 9));
+      this.dashK = lerp(this.dashK, h.dashT > 0 || h.boostT > 0 || h.smashT > 0 ? 1 : 0, Math.min(1, dt * 11));
       const targetFlip = h.grav === -1 ? 1 : 0;
       const step = dt / CFG.FLIP_DUR;
       if (this.flipK < targetFlip) this.flipK = Math.min(targetFlip, this.flipK + step);
@@ -1173,15 +1289,16 @@ export class World {
       const moved = Math.hypot(h.x - (this.hx ?? h.x), h.y - (this.hy ?? h.y)) * T;
       this.hx = h.x;
       this.hy = h.y;
-      if (moved < 2) this.bob += moved * 1.5;
-      if (dt > 0) this.bobK = lerp(this.bobK, Math.min(1, moved / dt / 5), Math.min(1, dt * 10));
-      const up = this.calm ? 0 : (Math.abs(Math.sin(this.bob)) - 0.6) * 0.075 * this.bobK;
+      if (moved < 2.5) this.bob += moved * 1.25;
+      if (dt > 0) this.bobK = lerp(this.bobK, Math.min(1, moved / dt / 7), Math.min(1, dt * 10));
+      const up = this.calm ? 0 : (Math.abs(Math.sin(this.bob)) - 0.6) * 0.065 * this.bobK;
       const eyeY = lerp(CFG.EYE_H + up, CFG.ROOM_H - CFG.EYE_H - up, fk);
-      const flipPunch = Math.sin(Math.PI * fk) * 10;
+      const flipPunch = Math.sin(Math.PI * fk) * 11;
+      const ceilFov = h.grav === -1 ? 4 : 0;
       this.cam = {
         x: h.x * T, y: eyeY, z: h.y * T,
         pitch: h.pitch, yaw: h.yaw, roll: fk * Math.PI,
-        fov: 76 + 11 * this.dashK + flipPunch,
+        fov: 82 + ceilFov + 12 * this.dashK + flipPunch,
       };
       this.setAtmos(1);
     } else if (this.camMode === 'spec' && game.spec?.cam) {
@@ -1233,6 +1350,7 @@ export class World {
     this.updateLift(dt);
     this.updateDebris(dt);
     this.updateTracers(dt);
+    this.updateRings(dt);
     const lens = 1 / Math.tan((this.camera.fov / 2) * D2R);
     this.dust.points.material.size = 2.6 * lens;
     this.sparks.points.material.size = 0.12 * lens;

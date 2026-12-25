@@ -375,6 +375,7 @@ export class Game extends Rules {
 
   on_hunt() {
     const me = this.human;
+    this.world.finishLift();
     this.world.updateSwoop(1);
     me.yaw = yawFromTheta(me.theta);
     me.pitch = 0;
@@ -396,10 +397,32 @@ export class Game extends Rules {
   }
 
   on_flip(d) {
-    const at = d.id === this.human.id ? undefined : this.loud(d.x, d.y);
+    const mine = d.id === this.human.id;
+    const at = mine ? undefined : this.loud(d.x, d.y);
     this.sfx.flip(at, d.grav === -1);
     const y = d.grav === -1 ? CFG.ROOM_H - 1.2 : 1.2;
-    this.world.burst(d.x * CFG.TILE, y, d.y * CFG.TILE, 14, d.grav === -1 ? 0xff45a3 : 0x26d9f5, 5.5);
+    const col = d.grav === -1 ? 0xff45a3 : 0x26d9f5;
+    this.world.burst(d.x * CFG.TILE, y, d.y * CFG.TILE, 14, col, 6);
+    if (d.stomp) {
+      this.sfx.stomp(at, true);
+      this.world.shockRing(d.x, d.grav, d.y, 0xffd000, CFG.FLIP_STOMP_R * CFG.TILE);
+      if (mine) {
+        this.world.shake(0.55);
+        this.hud.big('충격파!', 'kill');
+        this.hud.feed(this.human.role === 'runner' ? '술래 스턴 + 반전 쿨 초기화!' : '도망자 급강하 둔화!');
+      } else if (this.human.alive && this.human.grav === d.grav && Math.hypot(this.human.x - d.x, this.human.y - d.y) <= CFG.FLIP_STOMP_R) {
+        this.world.shake(0.75);
+        this.hud.feed(`${tagName(this.players[d.id])} 반전 충격파에 맞음!`);
+      }
+    } else if (d.broke) {
+      this.sfx.stomp(at, false);
+      this.world.shockRing(d.x, d.grav, d.y, col, 6.5);
+      if (mine) {
+        this.world.shake(0.42);
+        this.hud.big('파쇄 터보!', 'kill');
+        this.hud.feed(d.ammoRefill ? '유리 관통 반전! 가속 + 쿨감 + 탄약 +1' : '유리 관통 반전! 터보 가속 + 쿨감');
+      }
+    }
   }
 
   on_ping() {
@@ -631,13 +654,21 @@ export class Game extends Rules {
 
   flipSlot(p) {
     const ceil = p.grav === -1;
-    const color = ceil ? '#ff45a3' : '#08b4d8';
-    const plane = ceil ? '천장 (마젠타)' : '바닥 (시안)';
-    const cd = p.flipCD > 0 ? `<em>${p.flipCD.toFixed(1)}초 후 반전</em>` : 'Space / 우클릭 · 반전';
+    const opp = this.layerGrid(-p.grav);
+    const tx = Math.floor(p.x), ty = Math.floor(p.y);
+    const overGlass = opp && tx >= 0 && ty >= 0 && tx < opp.w && ty < opp.h && opp.inner[ty * opp.w + tx] && opp.t[ty * opp.w + tx];
+    const color = overGlass && p.flipCD <= 0 ? '#ffb000' : ceil ? '#ff45a3' : '#08b4d8';
+    const plane = p.smashT > 0 ? '파쇄 터보!' : ceil ? '천장 +12% 고속' : '바닥 (시안)';
+    const cd = p.flipCD > 0
+      ? `<em>${p.flipCD.toFixed(1)}초 후 반전</em>`
+      : overGlass
+        ? '<em>유리 관통 가능! Space → 터보</em>'
+        : 'Space / 우클릭 · 반전';
     return `<div class="vs">${this.slot('flip', color, plane, cd)}</div>`;
   }
 
   skillSlot(p) {
+    if (p.stunT > 0) return this.slot('flip', '#e4002b', '충격파 둔화', `<em>${p.stunT.toFixed(1)}초 느려짐</em>`);
     const s = p.shieldT > 0 ? SKILLS.shield : p.dashT > 0 ? SKILLS.dash : null;
     if (s) return this.slot(s.id, s.css, s.name, `${(p.shieldT || p.dashT).toFixed(1)}초 남음`);
     if (p.boostT > 0) return this.slot('portal', OBJ.PORTAL_CSS, '포털 가속', `${p.boostT.toFixed(1)}초 가속!`);
@@ -699,10 +730,8 @@ export class Game extends Rules {
     h.status(status);
 
     let hint = null;
-    if (st === 'phase2' && me.alive && this.t < 3.5) {
-      hint = me.role === 'hunter'
-        ? '클릭: 공격(유리 파쇄) · Space/우클릭: 천장 반전 · 유리벽은 달려서 돌파 가능'
-        : 'Space/우클릭: 천장 반전! · 구슬을 먹고 클릭하면 스킬 사용';
+    if (st === 'phase2' && me.alive && this.t < 4) {
+      hint = '바닥 네온 사각형(반대층 유리) 아래서 Space → 유리 파쇄 터보 + 쿨감! · 천장은 +12% 고속';
     }
     h.lockHint(hint);
 

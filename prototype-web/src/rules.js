@@ -32,7 +32,7 @@ export const newStats = () => ({ kills: 0, shots: 0, hits: 0, hunts: 0, runs: 0,
 export class Rules {
   constructor() {
     this.players = SEATS.map((d, id) => ({
-      ...d, id, human: false, x: 1.5, y: 1.5, dir: -1, theta: 0, yaw: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0,
+      ...d, id, human: false, x: 1.5, y: 1.5, dir: -1, theta: 0, yaw: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0, smashT: 0, stunT: 0,
       alive: true, role: null, score: 0, kills: 0, roundPts: 0, deathT: 0, stats: newStats(),
     }));
     this.state = 'menu';
@@ -78,7 +78,12 @@ export class Rules {
   /** Tiles within which runners are in danger right now. */
   threatRange() { return this.axe && this.axe.state !== 'hand' ? 0 : this.weapon.threat; }
 
-  hunterSpeed() { return CFG.P2_SPEED * this.weapon.speed * (this.slowT > 0 ? this.slowK : 1); }
+  hunterSpeed() {
+    const h = this.hunter;
+    const ceilK = h && h.grav === -1 ? CFG.CEIL_SPEED : 1;
+    const smashK = h && h.smashT > 0 ? 1.28 : 1;
+    return CFG.P2_SPEED * this.weapon.speed * ceilK * smashK * (this.slowT > 0 ? this.slowK : 1);
+  }
 
   setHuman(p, human) {
     if (p.human === human) return;
@@ -125,7 +130,7 @@ export class Rules {
   clearRound() {
     for (const p of this.players) {
       Object.assign(p, {
-        dir: -1, alive: true, role: null, kills: 0, roundPts: 0, deathT: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0,
+        dir: -1, alive: true, role: null, kills: 0, roundPts: 0, deathT: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0, smashT: 0, stunT: 0,
         skill: null, dashT: 0, shieldT: 0, dazeT: 0, walked: 0, lx: null, wk: -1, wd: -1,
       });
     }
@@ -151,6 +156,8 @@ export class Rules {
     for (const p of this.players) {
       if (p.flipCD > 0) p.flipCD = Math.max(0, p.flipCD - dt);
       if (p.boostT > 0) p.boostT = Math.max(0, p.boostT - dt);
+      if (p.smashT > 0) p.smashT = Math.max(0, p.smashT - dt);
+      if (p.stunT > 0) p.stunT = Math.max(0, p.stunT - dt);
     }
     this.t += dt;
     if (this.state === 'ready') {
@@ -227,6 +234,8 @@ export class Rules {
       q.grav = 1;
       q.flipCD = 0;
       q.boostT = 0;
+      q.smashT = 0;
+      q.stunT = 0;
     }
     this.ammo = this.weapon.ammo || Infinity;
     this.fireCD = 0;
@@ -275,16 +284,21 @@ export class Rules {
     return true;
   }
 
-  /** Flip a player between floor (grav=1) and ceiling (grav=-1). Shatters glass overhead if landing on a wall! */
+  /**
+   * Flip between floor (grav=1) and ceiling (grav=-1) with huge tactical payoffs:
+   * 1) Flip-Smash: deliberately flipping into an opposite-layer glass wall shatters it for a turbo boost + 45% CD refund (+ hunter CD/ammo refresh).
+   * 2) Flip-Stomp Shockwave: landing near an opponent on the destination plane triggers a shockwave stun/slow!
+   */
   flip(p) {
     if (this.state !== 'phase2' || !p.alive || this.endTimer >= 0 || p.flipCD > 0) return false;
     if (p.role === 'hunter' && this.t < CFG.HUNTER_FREEZE) return false;
     p.grav = -p.grav;
-    p.flipCD = p.role === 'hunter' ? (this.weapon.flipCD ?? CFG.FLIP_CD_HUNTER) : CFG.FLIP_CD;
-    if (p.role === 'runner') p.boostT = Math.max(p.boostT, CFG.FLIP_BOOST_T);
+    const baseCD = p.role === 'hunter' ? (this.weapon.flipCD ?? CFG.FLIP_CD_HUNTER) : CFG.FLIP_CD;
+    p.flipCD = baseCD;
     p.stats.flips++;
+
     const dest = this.layerGrid(p.grav);
-    const r = CFG.PLAYER_R + 0.08;
+    const r = CFG.PLAYER_R + 0.14; // slightly generous so aiming for a glass tile reliably triggers Flip-Smash!
     const x0 = Math.floor(p.x - r), x1 = Math.floor(p.x + r);
     const y0 = Math.floor(p.y - r), y1 = Math.floor(p.y + r);
     let broke = false;
@@ -294,7 +308,41 @@ export class Rules {
       }
     }
     resolveCircle(p, dest, CFG.PLAYER_R);
-    this.emit('flip', { id: p.id, grav: p.grav, x: p.x, y: p.y, broke });
+
+    // Payoff 1: Flip-Smash through glass wall!
+    let ammoRefill = false;
+    if (broke) {
+      p.smashT = CFG.FLIP_SMASH_T;
+      p.flipCD *= 1 - CFG.FLIP_SMASH_CD_CUT;
+      if (p.role === 'hunter') {
+        this.fireCD = 0;
+        if (this.weapon.ammo && this.ammo < this.weapon.ammo) {
+          this.ammo++;
+          ammoRefill = true;
+        }
+      }
+    }
+
+    // Payoff 2: Flip-Stomp Shockwave on nearby opponent(s) on the destination plane!
+    let stomp = false;
+    if (p.role === 'runner') {
+      const h = this.hunter;
+      if (h && h.alive && h.grav === p.grav && Math.hypot(h.x - p.x, h.y - p.y) <= CFG.FLIP_STOMP_R) {
+        this.slowT = Math.max(this.slowT, CFG.FLIP_STOMP_T);
+        this.slowK = Math.min(this.slowK, CFG.FLIP_STOMP_SLOW);
+        p.flipCD = 0; // ankle-breaker reset!
+        stomp = true;
+      }
+    } else {
+      for (const q of this.runnersAlive()) {
+        if (q.grav === p.grav && Math.hypot(q.x - p.x, q.y - p.y) <= CFG.FLIP_STOMP_R) {
+          q.stunT = Math.max(q.stunT, CFG.FLIP_STOMP_T);
+          stomp = true;
+        }
+      }
+    }
+
+    this.emit('flip', { id: p.id, grav: p.grav, x: p.x, y: p.y, broke, stomp, ammoRefill });
     return true;
   }
 
@@ -369,7 +417,12 @@ export class Rules {
   }
 
   runnerSpeed(p) {
-    return CFG.P2_SPEED * (p.dashT > 0 ? SKILLS.dash.mult : 1) * (p.boostT > 0 ? OBJ.PORTAL_BOOST : 1);
+    const ceilK = p.grav === -1 ? CFG.CEIL_SPEED : 1;
+    const smashK = p.smashT > 0 ? CFG.FLIP_SMASH_MULT : 1;
+    const dashK = p.dashT > 0 ? SKILLS.dash.mult : 1;
+    const boostK = p.boostT > 0 ? OBJ.PORTAL_BOOST : 1;
+    const stunK = p.stunT > 0 ? 0.42 : 1;
+    return CFG.P2_SPEED * ceilK * Math.max(smashK, dashK, boostK) * stunK;
   }
 
   clearObjects() { this.objects = { orbs: [], portals: [], smokes: [], traps: [], portalCD: 0 }; }

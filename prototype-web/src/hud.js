@@ -277,9 +277,9 @@ export class Hud {
       ${segs(settings.diff, settings.rounds)}
       <details><summary>게임 방법</summary>
         <ol class="how">
-          <li><b>빠른 탐색</b> 내 앞 부채꼴 안에서만 무기가 보임. ${CFG.P1_HINT}초에 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
-          <li><b>천장 반전</b> 3D에서 <kbd>Space</kbd> 또는 <kbd>우클릭</kbd>으로 바닥(시안 유리) ↔ 천장(마젠타 유리)을 0.2초 만에 뒤집음! 머리 위 유리벽은 깨며 착지.</li>
-          <li><b>유리 파쇄</b> 투명 유리 너머로 서로가 보임. 술래는 공격이나 달리기 충돌로 유리를 와장창 깰 수 있음 (도망자는 질주 중에만 돌파).</li>
+          <li><b>초고속 탐색</b> 1.5배속 질주! ${CFG.P1_HINT}초에 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
+          <li><b>천장 반전 + 유리 파쇄 터보</b> 바닥의 마젠타 네온 표시(위 유리벽) 밑에서 <kbd>Space</kbd>/<kbd>우클릭</kbd>으로 반전하면 유리를 깨며 <b>터보 가속 + 쿨감</b>(술래는 공격 쿨 초기화 + 탄약 보충)!</li>
+          <li><b>반전 충격파 & 천장 고속</b> 상대 위치로 덮쳐 착지하면 <b>충격파 스턴/둔화</b>(도망자는 반전 쿨 즉시 리셋!). 천장은 상시 <b>+12% 고속</b>.</li>
           <li><b>사냥 & 점수</b> ${CFG.P2_TIME}초 사냥. 처치 ${CFG.SCORE_KILL}, 전멸 보너스 ${CFG.SCORE_ACE}, 생존 ${CFG.SCORE_SURVIVE}.</li>
         </ol>
         <div class="skills">${Object.values(SKILLS).map((k) => `<div><i class="slot" style="--c:${k.css}">${icon(k.id)}</i><span><b>${k.name}</b>${k.desc}</span></div>`).join('')}

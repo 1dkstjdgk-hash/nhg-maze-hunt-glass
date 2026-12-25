@@ -89,7 +89,7 @@ function driver(game, me, skill) {
       else me.pitch = Math.atan2(th - oh, Math.max(0.5, vd * CFG.TILE)) + errP * 0.45;
     } else seen = null;
 
-    const d = wrap(look - me.theta), step = 8 * DT;
+    const d = wrap(look - me.theta), step = CFG.BOT_TURN * DT;
     me.theta += Math.max(-step, Math.min(step, d));
     const rel = wrap(walk - me.theta), f = Math.cos(rel), s = Math.sin(rel);
     if (Math.hypot(go.x - me.x, go.y - me.y) > 0.05) {
