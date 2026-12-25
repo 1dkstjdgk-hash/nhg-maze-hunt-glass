@@ -270,6 +270,26 @@ export class Sfx {
     this.noise(o, 0.5, 0.3, 'bandpass', 400, 5000, 0, 0.1, 3);
   }
 
+  /** Crisp glass wall shatter: bright crack + crystalline shards tinkling. */
+  shatter(at) {
+    const o = this.out(at, 0.65);
+    this.noise(o, 0.08, 1.0, 'highpass', 3200, 1600);
+    this.noise(o, 0.22, 0.75, 'bandpass', 5800, 2600, 0.01, 0.002, 1.4);
+    this.tone(o, 'sine', 260, 75, 0.12, 0.55); // glass frame thump
+    for (let i = 0; i < 6; i++) {
+      const f = rnd(2100, 5600);
+      this.tone(o, 'triangle', f, f * rnd(0.85, 0.96), rnd(0.06, 0.18), rnd(0.14, 0.28), i * 0.022 + rnd(0, 0.02));
+    }
+  }
+
+  /** Fast anti-gravity flip whoosh (floor <-> ceiling). */
+  flip(at, toCeil = true) {
+    const o = this.out(at, 0.45);
+    this.tone(o, 'sine', toCeil ? 170 : 520, toCeil ? 540 : 150, 0.22, 0.65);
+    this.tone(o, 'triangle', toCeil ? 340 : 780, toCeil ? 880 : 280, 0.18, 0.25, 0.02);
+    this.noise(o, 0.22, 0.55, 'bandpass', toCeil ? 500 : 2600, toCeil ? 2800 : 450, 0, 0.02, 1.6);
+  }
+
   heart(v) {
     const o = this.out({ v, pan: 0, muffle: false }, 0);
     this.tone(o, 'sine', 62, 42, 0.13, 0.95, 0, 0.012);

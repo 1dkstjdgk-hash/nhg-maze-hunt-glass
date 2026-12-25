@@ -56,8 +56,9 @@ class Match extends Rules {
           p.yaw = c[4];
           p.pitch = c[5];
           p.theta = thetaFromYaw(p.yaw);
+          if (c[6] & 2) this.flip(p);
           this.walk2(p, c[2], c[3], STEP);
-          if (c[6]) this.asSeen(p, c[7], () => this.act(p));
+          if (c[6] & 1) this.asSeen(p, c[7], () => this.act(p));
         }
       }
     }
@@ -88,15 +89,12 @@ class Match extends Rules {
     if (this.history.length > 20) this.history.shift();
   }
 
-  /** May v's screen show where o is? Generous around corners, so nobody pops into view late. */
+  /** In the transparent glass maze, players within glass sight range (not behind outer walls) are visible. */
   shows(v, o) {
     if (v === o || this.state !== 'phase2' || !v.alive || !o.alive) return true;
     const d = Math.hypot(v.x - o.x, v.y - o.y);
-    if (d < 1.5 || (o.role === 'hunter' && d < 4.2)) return true; // survivors get an arrow to a hunter this close
-    const g = this.grid, ahead = 0.25, R = 0.3;
-    const from = [[v.x, v.y], [v.x + (v.vx || 0) * ahead, v.y + (v.vy || 0) * ahead]];
-    const to = [[o.x, o.y], [o.x + (o.vx || 0) * ahead, o.y + (o.vy || 0) * ahead], [o.x + R, o.y], [o.x - R, o.y], [o.x, o.y + R], [o.x, o.y - R]];
-    return from.some(([ax, ay]) => !g.isWall(Math.floor(ax), Math.floor(ay)) && to.some(([bx, by]) => !g.isWall(Math.floor(bx), Math.floor(by)) && hasLOS(g, ax, ay, bx, by)));
+    if (d < 4.5 || this.canSpot(v.x, v.y, o.x, o.y)) return true;
+    return this.sees(v.x, v.y, o.x, o.y, v.grav, o.grav);
   }
 
   /** A sound from someone out of sight: how loud and roughly from where, but no position. */
@@ -143,8 +141,8 @@ class Match extends Rules {
     const hunt = this.state === 'phase2', runners = this.runnersAlive();
     const s = {
       m: 's', T: Math.round(this.now), st: this.state, r: this.round, t: r3(this.t), ack: seat.ack,
-      p: this.players.map((p) => (this.shows(v, p) ? [r3(p.x), r3(p.y), r3(p.theta), (p.alive ? 1 : 0) + (p.shieldT > 0 ? 2 : 0)] : 0)),
-      me: [r5(v.x), r5(v.y), v.dir, r5(v.theta), SKILL_IDS.indexOf(v.skill), r3(v.dashT), r3(v.shieldT), r3(v.dazeT)],
+      p: this.players.map((p) => (this.shows(v, p) ? [r3(p.x), r3(p.y), r3(p.theta), (p.alive ? 1 : 0) + (p.shieldT > 0 ? 2 : 0) + (p.grav === -1 ? 4 : 0)] : 0)),
+      me: [r5(v.x), r5(v.y), v.dir, r5(v.theta), SKILL_IDS.indexOf(v.skill), r3(v.dashT), r3(v.shieldT), r3(v.boostT), v.grav, r3(v.flipCD)],
     };
     if (this.seesItem(v)) s.i = [this.item.x, this.item.y];
     if (this.hunter) {
@@ -159,9 +157,9 @@ class Match extends Rules {
       const o = this.objects;
       s.pc = r3(o.portalCD);
       const things = {
-        orbs: o.orbs.map((q) => [q.n, q.x, q.y, SKILL_IDS.indexOf(q.kind)]), portals: o.portals.map((q) => [q.x, q.y]),
-        smokes: o.smokes.map((q) => [q.n, r3(q.x), r3(q.y), r3(q.t + this.t)]), // time it ends, so this does not change every tick
-        traps: o.traps.map((q) => [q.n, r3(q.x), r3(q.y)]),
+        orbs: o.orbs.map((q) => [q.n, q.x, q.y, SKILL_IDS.indexOf(q.kind), q.grav]), portals: o.portals.map((q) => [q.x, q.y, q.grav]),
+        smokes: o.smokes.map((q) => [q.n, r3(q.x), r3(q.y), r3(q.t + this.t), q.grav]),
+        traps: o.traps.map((q) => [q.n, r3(q.x), r3(q.y), q.grav]),
       };
       const text = JSON.stringify([things.orbs, things.portals, things.smokes.map((q) => q[0]), things.traps]);
       if (text !== seat.things) { seat.things = text; s.o = things; }
@@ -277,7 +275,7 @@ export class Room {
       if (!Array.isArray(c) || c.length !== 8 || !c.every(Number.isFinite) || c[0] <= last) continue;
       last = c[0];
       const first = c[1] % 8 === 1; // phase 1: a direction, phase 2: two axes
-      seat.queue.push([c[0], c[1], first ? clamp(Math.round(c[2]), -1, 3) : clamp(Math.round(c[2]), -1, 1), clamp(Math.round(c[3]), -1, 1), c[4] % (Math.PI * 200), clamp(c[5], -1.35, 1.35), c[6] ? 1 : 0, c[7]]);
+      seat.queue.push([c[0], c[1], first ? clamp(Math.round(c[2]), -1, 3) : clamp(Math.round(c[2]), -1, 1), clamp(Math.round(c[3]), -1, 1), c[4] % (Math.PI * 200), clamp(c[5], -1.35, 1.35), c[6] & 3, c[7]]);
     }
     if (seat.queue.length > QUEUE_MAX) seat.queue.splice(0, seat.queue.length - QUEUE_MAX);
     seat.seen = this.now;

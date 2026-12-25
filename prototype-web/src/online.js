@@ -266,10 +266,10 @@ export class OnlineGame extends Game {
       const p = this.players[i];
       if (!q) return; // out of sight, so alive
       p.alive = !!(q[3] & 1);
-      if (p !== me) p.shieldT = q[3] & 2 ? 1 : 0;
+      if (p !== me) { p.shieldT = q[3] & 2 ? 1 : 0; p.grav = q[3] & 4 ? -1 : 1; }
     });
-    const [x, y, dir, theta, skill, dashT, shieldT, dazeT] = s.me;
-    Object.assign(me, { skill: SKILL_IDS[skill] ?? null, dashT, shieldT, dazeT });
+    const [x, y, dir, theta, skill, dashT, shieldT, boostT, grav, flipCD] = s.me;
+    Object.assign(me, { skill: SKILL_IDS[skill] ?? null, dashT, shieldT, boostT: boostT || 0, grav: grav || 1, flipCD: flipCD || 0 });
     if (s.h && this.hunter) {
       const [ammo, fireCD, slowT, slowK, trapped, endTimer] = s.h;
       Object.assign(this, { slowT, slowK, trapped: !!trapped, endTimer });
@@ -295,16 +295,20 @@ export class OnlineGame extends Game {
   gotThings(o) {
     const keep = (old, list, make) => list.map((q) => old.find((p) => p.n === q[0]) || { n: q[0], x: q[1], y: q[2], ...make(q) });
     const cur = this.objects;
-    cur.orbs = keep(cur.orbs, o.orbs, (q) => ({ kind: SKILL_IDS[q[3]] }));
-    if (!cur.portals.length) cur.portals = o.portals.map(([x, y]) => ({ x, y }));
-    cur.smokes = keep(cur.smokes, o.smokes, (q) => ({ r: SKILLS.smoke.r, end: q[3], t: q[3] - this.t }));
-    cur.traps = keep(cur.traps, o.traps, () => ({ r: 0.9, arm: 0 }));
+    cur.orbs = keep(cur.orbs, o.orbs, (q) => ({ kind: SKILL_IDS[q[3]], grav: q[4] || 1 }));
+    if (!cur.portals.length) cur.portals = o.portals.map(([x, y, grav]) => ({ x, y, grav: grav || 1 }));
+    cur.smokes = keep(cur.smokes, o.smokes, (q) => ({ r: SKILLS.smoke.r, end: q[3], t: q[3] - this.t, grav: q[4] || 1 }));
+    cur.traps = keep(cur.traps, o.traps, (q) => ({ r: 0.9, arm: 0, grav: q[3] || 1 }));
   }
 
   happened(type, d) {
     const mine = d.id === this.human.id;
     if (type === 'step') { this.sfx.step(this.ear(d.ear), d.heavy); return; }
-    if (mine && this.shown > 0 && (type === 'shot' || type === 'blast' || type === 'swing' || type === 'throw')) { this.shown--; return; } // shown when clicked
+    if (mine && this.shown > 0 && (type === 'shot' || type === 'blast' || type === 'swing' || type === 'throw')) { this.shown--; return; }
+    if (type === 'shatter') {
+      const g = this.layerGrid(d.layer);
+      if (g) g.set(d.x, d.y, 0);
+    }
     if (type === 'end') {
       this.players.forEach((p, i) => { [p.alive, p.kills, p.deathT, p.roundPts, p.score] = d.rows[i]; p.alive = !!p.alive; });
       this.done = this.round;
@@ -349,7 +353,7 @@ export class OnlineGame extends Game {
     const s = this.sim, me = this.human;
     if (this.state === 'phase1') this.walk1(s, c[2], STEP);
     else if (this.state === 'phase2') {
-      Object.assign(s, { role: me.role, dashT: me.dashT, dazeT: me.dazeT, theta: thetaFromYaw(c[4]) });
+      Object.assign(s, { role: me.role, dashT: me.dashT, boostT: me.boostT, grav: me.grav, theta: thetaFromYaw(c[4]) });
       this.walk2(s, c[2], c[3], STEP);
     }
   }
@@ -360,14 +364,16 @@ export class OnlineGame extends Game {
     if ((this.state !== 'phase1' && !hunt) || !me.alive) { this.flush(); return; }
     const still = this.paused || this.input.waiting();
     let fire = hunt && !still && this.mouse[2] ? 1 : 0;
+    const flip = hunt && !still && this.mouse[3] ? 2 : 0;
     if (fire && me.role === 'hunter') fire = this.fireNow() ? 1 : 0;
-    this.fireNext ||= fire;
+    this.fireNext = (this.fireNext || 0) | fire | flip;
     this.acc = Math.min(0.25, this.acc + dt);
     while (this.acc >= STEP) {
       this.acc -= STEP;
       const [a, b] = still ? [hunt ? 0 : -1, 0] : hunt ? this.walkKeys() : [this.input.p1Dir(), 0];
-      const c = [++this.seq, phaseId(this.round, this.state), a, b, r4(me.yaw), r4(me.pitch), this.fireNext ? 1 : 0, Math.round(this.seenAt())];
-      if (this.fireNext && me.role === 'hunter') this.fireSeq = this.seq;
+      const act = this.fireNext || 0;
+      const c = [++this.seq, phaseId(this.round, this.state), a, b, r4(me.yaw), r4(me.pitch), act, Math.round(this.seenAt())];
+      if ((act & 1) && me.role === 'hunter') this.fireSeq = this.seq;
       this.fireNext = 0;
       Object.assign(this.was, { x: this.sim.x, y: this.sim.y });
       this.applyCommand(c);

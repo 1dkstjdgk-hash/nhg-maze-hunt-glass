@@ -11,9 +11,9 @@
 // Server -> browser
 //   { m: 'room', ... } seats and settings, { m: 'round', ... } a round in full, { m: 's', ... } state 30 times
 //   a second, { m: 'final', ... } the end of a match, { m: 'err', text } then the connection closes
-export const PROTO = 1;
+export const PROTO = 2;
 /** Room server on the internet for pages hosted without their own, '' = none. See server/worker.js. */
-export const SERVER = 'https://nhg-rooms.mazehunt.workers.dev';
+export const SERVER = '';
 export const STEP = 1 / 60;      // s of movement per command
 export const NAME_MAX = 10;
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L, O: easy to read out loud

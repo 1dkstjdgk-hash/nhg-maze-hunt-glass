@@ -134,16 +134,26 @@ export class Hud {
     this.root.classList.toggle('shielded', on);
   }
 
-  buildMinimap(g) {
-    const S = 400, c = document.createElement('canvas');
+  plane(ceil) {
+    if (this.cache.ceil === ceil) return;
+    this.cache.ceil = ceil;
+    this.root.classList.toggle('ceiling', ceil);
+  }
+
+  buildMinimap(gFloor, gCeil = null) {
+    const g = gFloor, S = 400, c = document.createElement('canvas');
     c.width = c.height = S;
     const x = c.getContext('2d'), k = S / g.w;
     x.fillStyle = '#fff';
     x.fillRect(0, 0, S, S);
     for (let ty = 0; ty < g.h; ty++) {
       for (let tx = 0; tx < g.w; tx++) {
-        if (g.void[ty * g.w + tx]) continue; // outside the maze's shape
-        x.fillStyle = g.isWall(tx, ty) ? '#1b1d22' : '#f6f4ee';
+        const idx = ty * g.w + tx;
+        if (g.void[idx]) continue;
+        const outer = !g.inner[idx] && g.t[idx];
+        const fGlass = g.inner[idx] && g.t[idx];
+        const cGlass = gCeil && gCeil.inner[idx] && gCeil.t[idx];
+        x.fillStyle = outer ? '#1b1d22' : fGlass ? '#20bfd8' : cGlass ? '#f45ca8' : '#f6f4ee';
         x.fillRect(Math.floor(tx * k), Math.floor(ty * k), Math.ceil(k) + 1, Math.ceil(k) + 1);
       }
     }
@@ -254,7 +264,7 @@ export class Hud {
     const blocked = `<p class="blocked" role="alert"><b>이 창에서는 시작할 수 없음</b>마우스를 게임에 고정하지 못하게 막는 창임. 크롬이나 엣지에서 ${local ? `<code>${location.origin}</code> 주소로 ` : '이 페이지를 '}열면 됨.</p>`;
     this.overlay(`<div class="sheet">
       <h1>NHG</h1>
-      <p class="lead">미로에서 무기를 먼저 찾으면 술래. 줍는 순간 벽이 무너지고 사냥이 시작됨.</p>
+      <p class="lead">2D 미로에서 무기를 줍는 순간, 벽이 투명 유리로 변하며 천장에도 거꾸로 솟아오름! <b>Space / 우클릭</b>으로 천장을 뒤집고 유리를 박살 내며 초고속 사냥.</p>
       <div class="btns">
         ${resume ? `<button id="resumeBtn" class="go">이어하기 · 라운드 ${resume.done + 1}/${total}</button>` : ''}
         <button id="newBtn" class="${resume ? 'ghost' : 'go'}">${resume ? '새 게임' : '게임 시작'}</button>
@@ -267,14 +277,14 @@ export class Hud {
       ${segs(settings.diff, settings.rounds)}
       <details><summary>게임 방법</summary>
         <ol class="how">
-          <li><b>탐색</b> 내 앞 부채꼴 안에서만 무기가 보임. ${CFG.P1_HINT}초에 구역 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
-          <li><b>사냥</b> 술래는 ${CFG.P2_TIME}초 안에 최대한 처치. 나머지는 스킬을 주워 쓰며 버티기.</li>
-          <li><b>지도</b> 술래만 봄. 생존자 위치는 ${CFG.PING_EVERY}초마다 잠깐만 표시됨. 잡히면 다른 생존자를 관전.</li>
-          <li><b>점수</b> 처치 ${CFG.SCORE_KILL}, 전멸 보너스 ${CFG.SCORE_ACE}, 생존 ${CFG.SCORE_SURVIVE}.</li>
+          <li><b>빠른 탐색</b> 내 앞 부채꼴 안에서만 무기가 보임. ${CFG.P1_HINT}초에 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
+          <li><b>천장 반전</b> 3D에서 <kbd>Space</kbd> 또는 <kbd>우클릭</kbd>으로 바닥(시안 유리) ↔ 천장(마젠타 유리)을 0.2초 만에 뒤집음! 머리 위 유리벽은 깨며 착지.</li>
+          <li><b>유리 파쇄</b> 투명 유리 너머로 서로가 보임. 술래는 공격이나 달리기 충돌로 유리를 와장창 깰 수 있음 (도망자는 질주 중에만 돌파).</li>
+          <li><b>사냥 & 점수</b> ${CFG.P2_TIME}초 사냥. 처치 ${CFG.SCORE_KILL}, 전멸 보너스 ${CFG.SCORE_ACE}, 생존 ${CFG.SCORE_SURVIVE}.</li>
         </ol>
         <div class="skills">${Object.values(SKILLS).map((k) => `<div><i class="slot" style="--c:${k.css}">${icon(k.id)}</i><span><b>${k.name}</b>${k.desc}</span></div>`).join('')}
-          <div><i class="slot" style="--c:${OBJ.PORTAL_CSS}">${icon('portal')}</i><span><b>포털</b>반대편으로 이동. 대신 위치 노출, ${OBJ.PORTAL_SLOW_T}초 느려짐, ${OBJ.PORTAL_CD}초 닫힘</span></div></div>
-        <p class="keys"><kbd>WASD</kbd> 이동 <kbd>마우스</kbd> 시점 <kbd>클릭</kbd> <kbd>Space</kbd> 공격·스킬 <kbd>Q</kbd> <kbd>E</kbd> 회전 <kbd>P</kbd> 일시정지 <kbd>M</kbd> 소리</p>
+          <div><i class="slot" style="--c:${OBJ.PORTAL_CSS}">${icon('portal')}</i><span><b>층간 포털</b>바닥↔천장 반대편으로 워프! 짧은 가속, 대신 위치 노출 (${OBJ.PORTAL_CD}초 쿨타임)</span></div></div>
+        <p class="keys"><kbd>WASD</kbd> 이동 <kbd>마우스</kbd> 시점 <kbd>좌클릭</kbd> 공격·스킬 <kbd>Space</kbd> <kbd>우클릭</kbd> 천장 반전 <kbd>Q</kbd> <kbd>E</kbd> 회전 <kbd>P</kbd> 일시정지 <kbd>M</kbd> 소리</p>
       </details>
       <details><summary>소리와 마우스</summary><div class="sliders">${SLIDERS()}</div></details>
       <p class="muted">봇 3명과 겨룸. 키보드와 마우스 필요. 시작하면 커서가 사라지고 게임에 고정됨. <kbd>Esc</kbd>로 풀고 일시정지.</p>

@@ -192,6 +192,44 @@ export function distFrom8(g, x, y) {
   return dijkstra8(g, init);
 }
 
+/** True if tile (x, y) is walkable or a breakable inner glass wall (never an opaque outer wall). */
+export function isPassableGlass(g, x, y) {
+  if (x < 0 || y < 0 || x >= g.w || y >= g.h) return false;
+  const i = y * g.w + x;
+  return g.t[i] === 0 || g.inner[i] === 1;
+}
+
+/** 8-way step allowing inner glass tiles to be smashed through, while forbidding outer walls. */
+export function canStep8Glass(g, x, y, dx, dy) {
+  if (!isPassableGlass(g, x + dx, y + dy)) return false;
+  return dx === 0 || dy === 0 || (isPassableGlass(g, x + dx, y) && isPassableGlass(g, x, y + dy));
+}
+
+/**
+ * 8-way Dijkstra where inner glass walls are passable at extra cost `glassCost` (for hunter glass-ramming).
+ */
+export function distFrom8Glass(g, x, y, glassCost = 1.6) {
+  const dist = new Float32Array(g.w * g.h).fill(Infinity);
+  if (!isPassableGlass(g, x, y)) return dist;
+  const heap = new MinHeap();
+  const s = y * g.w + x;
+  dist[s] = 0;
+  heap.push(s, 0);
+  while (heap.size) {
+    const [i, d] = heap.pop();
+    if (d > dist[i]) continue;
+    const cx = i % g.w, cy = (i / g.w) | 0;
+    for (const [dx, dy, c] of N8) {
+      if (!canStep8Glass(g, cx, cy, dx, dy)) continue;
+      const nx = cx + dx, ny = cy + dy, j = ny * g.w + nx;
+      const extra = g.t[j] ? glassCost : 0;
+      const nd = Math.fround(d + c + extra);
+      if (nd < dist[j]) { dist[j] = nd; heap.push(j, nd); }
+    }
+  }
+  return dist;
+}
+
 /** One spawn cell far out in each diagonal direction. */
 export function pickSpawns(g, rng) {
   return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => {

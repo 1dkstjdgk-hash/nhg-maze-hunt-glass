@@ -1,4 +1,4 @@
-// Movement: rail movement for the 2D phase, free movement with wall collision for the 3D phase.
+// Movement: rail movement for the 2D phase, free movement with wall collision (and optional glass-ram) for 3D.
 import { DIRS } from './maze.js';
 
 const C_EPS = 1e-4;
@@ -20,7 +20,6 @@ export function turnToward(e, target, maxStep) {
 /**
  * Grid movement along tile-centre lines (Pac-Man style), used in the 2D phase.
  * chooseDir(tileX, tileY) returns the wanted direction 0..3 (E S W N) or -1 to stop.
- * A sideways wish is kept until the next centre where that turn is open.
  */
 export function moveOnRails(e, dist, g, chooseDir) {
   for (let guard = 0; guard < 8 && dist > 1e-6; guard++) {
@@ -49,7 +48,6 @@ export function moveOnRails(e, dist, g, chooseDir) {
     const c = alongX ? cx : cy;
     if (isAlong(want)) e.dir = want;
     else if (!isAlong(e.dir)) {
-      // Stopped between centres with a sideways wish: head for the nearer centre where that turn is open.
       const lo = pos >= c ? c : c - 1, hi = lo + 1;
       const turnOpen = (center) => {
         const tx = alongX ? Math.floor(center) : fx, ty = alongX ? fy : Math.floor(center);
@@ -72,23 +70,26 @@ export function moveOnRails(e, dist, g, chooseDir) {
   }
 }
 
-/** Free movement with circle-vs-tile collision, in small sub-steps so nothing tunnels. */
-export function moveFree(e, vx, vy, dt, g, r) {
+/**
+ * Free movement with circle-vs-tile collision, in small sub-steps so nothing tunnels.
+ * If `onGlass(x, y)` is provided and returns true for an inner glass tile, that tile is smashed instead of blocking.
+ */
+export function moveFree(e, vx, vy, dt, g, r, onGlass = null) {
   const n = Math.max(1, Math.ceil((Math.hypot(vx, vy) * dt) / 0.15));
   for (let i = 0; i < n; i++) {
     e.x += (vx * dt) / n;
     e.y += (vy * dt) / n;
-    resolveCircle(e, g, r);
+    resolveCircle(e, g, r, onGlass);
     const solids = g.solids?.get(Math.floor(e.y) * g.w + Math.floor(e.x));
     if (solids) for (const s of solids) {
       const dx = e.x - s.x, dy = e.y - s.y, d = Math.hypot(dx, dy) || 1e-6, gap = r + s.r - d;
       if (gap > 0) { e.x += (dx / d) * gap; e.y += (dy / d) * gap; }
     }
-    resolveCircle(e, g, r);
+    resolveCircle(e, g, r, onGlass);
   }
 }
 
-export function resolveCircle(e, g, r) {
+export function resolveCircle(e, g, r, onGlass = null) {
   const x0 = Math.floor(e.x - r), x1 = Math.floor(e.x + r);
   const y0 = Math.floor(e.y - r), y1 = Math.floor(e.y + r);
   for (let y = y0; y <= y1; y++) {
@@ -97,6 +98,7 @@ export function resolveCircle(e, g, r) {
       const nx = Math.max(x, Math.min(e.x, x + 1)), ny = Math.max(y, Math.min(e.y, y + 1));
       const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
       if (d2 >= r * r) continue;
+      if (onGlass && x >= 0 && y >= 0 && x < g.w && y < g.h && g.inner[y * g.w + x] && onGlass(x, y)) continue;
       if (d2 > 1e-12) {
         const d = Math.sqrt(d2);
         e.x += (dx / d) * (r - d);
