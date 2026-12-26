@@ -1,12 +1,14 @@
-// The rules of a match, without a screen: 2D maze race -> 3D dual-layer glass maze hunt with gravity flip.
+// The rules of a match, without a screen: maze, bots, weapons, skills, scores.
 // Used three ways: game.js plays it in the browser, server/room.js runs it for an online room, and
-// tools/balance.mjs measures it.
+// tools/balance.mjs measures it. Everything a player should see or hear is reported through emit(type, data)
+// with plain data, so an online room can pass it on as it is.
 import { CFG } from './config.js';
 import { makeRng } from './rng.js';
 import { DIRS, generateMaze, bfs4, distFrom8, pickLayout, pickCollapse } from './maze.js';
 import { SHAPES, RANDOM_SHAPES } from './shapes.js';
 import { nextTheme } from './themes.js';
-import { castRay3D, hasLOS, hasLOS3D, hasOpaqueLOS } from './vision.js';
+import { planProps } from './props.js';
+import { castRay, hasLOS } from './vision.js';
 import { moveOnRails, moveFree, turnToward, resolveCircle, angleDiff } from './movement.js';
 import { WEAPONS, makeDeck } from './weapons.js';
 import { SKILLS, SKILL_IDS, OBJ } from './skills.js';
@@ -27,64 +29,46 @@ export const openDir = (g, x, y) => {
   for (let d = 0; d < 4; d++) if (g.isOpen(x + DIRS[d][0], y + DIRS[d][1])) return d;
   return 0;
 };
-export const newStats = () => ({ kills: 0, shots: 0, hits: 0, hunts: 0, runs: 0, survived: 0, skills: 0, flips: 0, shatters: 0 });
+export const newStats = () => ({ kills: 0, shots: 0, hits: 0, hunts: 0, runs: 0, survived: 0, skills: 0 });
 
 export class Rules {
   constructor() {
     this.players = SEATS.map((d, id) => ({
-      ...d, id, human: false, x: 1.5, y: 1.5, dir: -1, theta: 0, yaw: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0, smashT: 0, stunT: 0,
+      ...d, id, human: false, x: 1.5, y: 1.5, dir: -1, theta: 0, yaw: 0, pitch: 0,
       alive: true, role: null, score: 0, kills: 0, roundPts: 0, deathT: 0, stats: newStats(),
     }));
     this.state = 'menu';
     this.rounds = 5;
-    this.diff = 'normal';
-    this.shapeMode = 'mix';
-    this.mode = 'mix';
+    this.diff = 'normal';    // bot difficulty, see DIFFS
+    this.shapeMode = 'mix';  // 'mix' or a maze shape id
+    this.mode = 'mix';       // 'mix' or a weapon id
     this.round = 0;
     this.done = 0;
     this.t = 0;
     this.fireCD = 0;
-    this.slowT = 0;
+    this.slowT = 0;          // hunter is slowed after a knife swing
     this.slowK = 1;
-    this.trapped = false;
-    this.objN = 0;
+    this.trapped = false;    // ... or by a trap
+    this.objN = 0;           // numbers the orbs, smokes and traps
     this.clearObjects();
-    this.axe = null;
+    this.axe = null;         // throwing axe: { state: 'hand' | 'fly' | 'ground', x, y, h, ... }
     this.deck = makeDeck(this.mode, this.rounds);
   }
 
   /** Something happened that players may see or hear. */
   emit() {}
 
-  /** Moves everyone who is not a bot, in phase 1 and phase 2. */
+  /** Moves everyone who is not a bot, in phase 1 and phase 2 (see walk1, walk2 and act). */
   drivePeople() {}
 
   get bots() { return this.players.filter((p) => !p.human); }
 
-  /** Grid for a given gravity plane (1 = floor, -1 = ceiling). */
-  layerGrid(grav = 1) { return grav === -1 && this.gridCeil ? this.gridCeil : (this.gridFloor || this.grid); }
-
-  /** Vertical eye height in metres for player p. */
-  eyeH(p) { return p.grav === -1 ? CFG.ROOM_H - CFG.EYE_H : CFG.EYE_H; }
-
-  /** Vertical centre of player p's body in metres. */
-  bodyCenterH(p) { return p.grav === -1 ? CFG.ROOM_H - CFG.BODY_H * 0.55 : CFG.BODY_H * 0.55; }
-
-  /** Vertical hit interval [minH, maxH] in metres for player p. */
-  bodyRange(p) {
-    return p.grav === -1 ? [CFG.ROOM_H - CFG.BODY_H - 0.2, CFG.ROOM_H] : [0, CFG.BODY_H + 0.2];
-  }
-
-  /** Tiles within which runners are in danger right now. */
+  /** Tiles within which runners are in danger right now (0 while the axe is out of the hunter's hand). */
   threatRange() { return this.axe && this.axe.state !== 'hand' ? 0 : this.weapon.threat; }
 
-  hunterSpeed() {
-    const h = this.hunter;
-    const ceilK = h && h.grav === -1 ? CFG.CEIL_SPEED : 1;
-    const smashK = h && h.smashT > 0 ? 1.28 : 1;
-    return CFG.P2_SPEED * this.weapon.speed * ceilK * smashK * (this.slowT > 0 ? this.slowK : 1);
-  }
+  hunterSpeed() { return CFG.P2_SPEED * this.weapon.speed * (this.slowT > 0 ? this.slowK : 1); }
 
+  /** Hands a seat to a person or back to a bot, at any moment of a round. */
   setHuman(p, human) {
     if (p.human === human) return;
     p.human = human;
@@ -95,6 +79,7 @@ export class Rules {
 
   /* ---------- round setup ---------- */
 
+  /** The chosen shape, or a random one that differs from the last. */
   pickShape() {
     const pool = RANDOM_SHAPES.filter((id) => id !== this.shape);
     this.shape = SHAPES[this.shapeMode] ? this.shapeMode : pool[Math.floor(Math.random() * pool.length)];
@@ -107,7 +92,7 @@ export class Rules {
     const rng = makeRng(this.seed);
     const shape = this.pickShape();
     let g, layout;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 12; i++) { // redraw the maze until everyone is equally far from the weapon
       const g2 = generateMaze(shape, CFG.BRAID, rng), l2 = pickLayout(g2, CFG.VIEW_RANGE, rng);
       if (!layout || l2.spread < layout.spread) { g = g2; layout = l2; }
       if (layout.spread <= 0.1) break;
@@ -127,18 +112,10 @@ export class Rules {
     });
   }
 
+  /** Everything that starts over with a new round, apart from the maze and the starting positions. */
   clearRound() {
-    for (const p of this.players) {
-      Object.assign(p, {
-        dir: -1, alive: true, role: null, kills: 0, roundPts: 0, deathT: 0, pitch: 0, grav: 1, flipCD: 0, boostT: 0, smashT: 0, stunT: 0,
-        skill: null, dashT: 0, shieldT: 0, dazeT: 0, walked: 0, lx: null, wk: -1, wd: -1,
-      });
-    }
-    Object.assign(this, {
-      hunter: null, grid2: null, gridFloor: null, gridCeil: null, ai2: null, hint: null, hintOn: false, revealed: false,
-      tickAt: -1, heartT: 0, ammo: 0, axe: null, fireCD: 0, slowT: 0, slowK: 1, trapped: false, endTimer: -1, endReason: '',
-      pings: [], pingN: 0, pingT: 0,
-    });
+    for (const p of this.players) Object.assign(p, { dir: -1, alive: true, role: null, kills: 0, roundPts: 0, deathT: 0, pitch: 0, skill: null, dashT: 0, shieldT: 0, dazeT: 0, walked: 0, lx: null, wk: -1, wd: -1 });
+    Object.assign(this, { hunter: null, grid2: null, ai2: null, hint: null, hintOn: false, revealed: false, tickAt: -1, heartT: 0, ammo: 0, axe: null, fireCD: 0, slowT: 0, trapped: false, endTimer: -1, endReason: '', pings: [], pingN: 0, pingT: 0 });
     this.clearObjects();
   }
 
@@ -149,16 +126,11 @@ export class Rules {
     this.t = 0;
   }
 
+  /** One step of the running round. */
   update(dt) {
     if (this.fireCD > 0) this.fireCD -= dt;
     if (this.slowT > 0) this.slowT -= dt;
-    else { this.trapped = false; this.slowK = 1; }
-    for (const p of this.players) {
-      if (p.flipCD > 0) p.flipCD = Math.max(0, p.flipCD - dt);
-      if (p.boostT > 0) p.boostT = Math.max(0, p.boostT - dt);
-      if (p.smashT > 0) p.smashT = Math.max(0, p.smashT - dt);
-      if (p.stunT > 0) p.stunT = Math.max(0, p.stunT - dt);
-    }
+    else this.trapped = false;
     this.t += dt;
     if (this.state === 'ready') {
       if (this.t < CFG.READY) return;
@@ -170,8 +142,9 @@ export class Rules {
     else if (this.state === 'phase2') this.updatePhase2(dt);
   }
 
-  /* ---------- phase 1: fast 2D search ---------- */
+  /* ---------- phase 1: 2D search ---------- */
 
+  /** Walk along the corridors; dir = wanted direction 0..3 or -1. */
   walk1(p, dir, dt) {
     moveOnRails(p, CFG.P1_SPEED * dt, this.grid, () => dir);
     if (p.dir >= 0) turnToward(p, DIR_ANGLE[p.dir], 14 * dt);
@@ -198,7 +171,7 @@ export class Rules {
     }
 
     const ix = this.item.x + 0.5, iy = this.item.y + 0.5;
-    let best = null, bd = PICKUP_R;
+    let best = null, bd = PICKUP_R; // nearest one gets it, so the order of the seats does not matter
     for (const p of this.players) {
       const d = Math.hypot(p.x - ix, p.y - iy);
       if (d < bd) { bd = d; best = p; }
@@ -221,46 +194,30 @@ export class Rules {
     this.emit('pickup', d);
   }
 
-  /**
-   * Weapon found: inner walls in `d.list` lift up to form the ceiling glass maze (`gridCeil`),
-   * while the remaining inner walls become the floor glass maze (`gridFloor`).
-   */
+  /** The weapon was found: roles, fallen walls and props. Also run by online players on the server's message. */
   applyPickup(d) {
     this.pick = d;
     const p = (this.hunter = this.players[d.id]);
     for (const q of this.players) {
       q.role = q === p ? 'hunter' : 'runner';
       q.dir = -1;
-      q.grav = 1;
-      q.flipCD = 0;
-      q.boostT = 0;
-      q.smashT = 0;
-      q.stunT = 0;
     }
     this.ammo = this.weapon.ammo || Infinity;
     this.fireCD = 0;
-    this.axe = this.weapon.kind === 'throw' ? { state: 'hand', x: p.x, y: p.y, h: CFG.EYE_H, grav: 1, pierce: 1 } : null;
-
-    // Floor keeps remaining inner walls; ceiling gets the lifted inner walls (zero overlap!).
-    const floor = this.grid.clone();
-    const ceil = this.grid.clone();
-    for (let i = 0; i < ceil.t.length; i++) if (ceil.inner[i]) ceil.t[i] = 0;
-    for (const [x, y] of d.list) {
-      floor.set(x, y, 0);
-      ceil.set(x, y, 1);
-    }
-    this.gridFloor = this.grid2 = floor;
-    this.gridCeil = ceil;
+    this.axe = this.weapon.kind === 'throw' ? { state: 'hand', x: p.x, y: p.y, h: 0 } : null;
+    this.grid2 = this.grid.clone();
+    for (const [x, y] of d.list) this.grid2.set(x, y, 0);
     this.theme = d.theme;
-    this.plan = { arches: [], corners: [], solids: new Map() };
+    this.plan = planProps(d.theme, this.grid2, makeRng(d.ps));
+    this.grid2.solids = this.plan.solids;
     this.state = 'transition';
     this.t = 0;
   }
 
-  /* ---------- phase 2: 3D dual-layer glass hunt ---------- */
+  /* ---------- phase 2: 3D hunt ---------- */
 
   beginPhase2() {
-    this.grid = this.gridFloor;
+    this.grid = this.grid2;
     this.state = 'phase2';
     this.t = 0;
     this.endTimer = -1;
@@ -272,100 +229,17 @@ export class Rules {
     this.emit('hunt', {});
   }
 
-  /** Shatter an inner glass wall tile on `layer` (1 = floor, -1 = ceiling). */
-  shatter(layer, tx, ty, byId = -1) {
-    const g = this.layerGrid(layer);
-    if (!g || tx < 0 || ty < 0 || tx >= g.w || ty >= g.h) return false;
-    const idx = ty * g.w + tx;
-    if (!g.inner[idx] || !g.t[idx]) return false;
-    g.t[idx] = 0;
-    if (byId >= 0 && this.players[byId]) this.players[byId].stats.shatters++;
-    this.emit('shatter', { layer, x: tx, y: ty, by: byId });
-    return true;
-  }
-
-  /**
-   * Flip between floor (grav=1) and ceiling (grav=-1) with huge tactical payoffs:
-   * 1) Flip-Smash: deliberately flipping into an opposite-layer glass wall shatters it for a turbo boost + 45% CD refund (+ hunter CD/ammo refresh).
-   * 2) Flip-Stomp Shockwave: landing near an opponent on the destination plane triggers a shockwave stun/slow!
-   */
-  flip(p) {
-    if (this.state !== 'phase2' || !p.alive || this.endTimer >= 0 || p.flipCD > 0) return false;
-    if (p.role === 'hunter' && this.t < CFG.HUNTER_FREEZE) return false;
-    p.grav = -p.grav;
-    const baseCD = p.role === 'hunter' ? (this.weapon.flipCD ?? CFG.FLIP_CD_HUNTER) : CFG.FLIP_CD;
-    p.flipCD = baseCD;
-    p.stats.flips++;
-
-    const dest = this.layerGrid(p.grav);
-    const r = CFG.PLAYER_R + 0.14; // slightly generous so aiming for a glass tile reliably triggers Flip-Smash!
-    const x0 = Math.floor(p.x - r), x1 = Math.floor(p.x + r);
-    const y0 = Math.floor(p.y - r), y1 = Math.floor(p.y + r);
-    let broke = false;
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        if (dest.isWall(x, y) && this.shatter(p.grav, x, y, p.id)) broke = true;
-      }
-    }
-    resolveCircle(p, dest, CFG.PLAYER_R);
-
-    // Payoff 1: Flip-Smash through glass wall!
-    let ammoRefill = false;
-    if (broke) {
-      p.smashT = CFG.FLIP_SMASH_T;
-      p.flipCD *= 1 - CFG.FLIP_SMASH_CD_CUT;
-      if (p.role === 'hunter') {
-        this.fireCD = 0;
-        if (this.weapon.ammo && this.ammo < this.weapon.ammo) {
-          this.ammo++;
-          ammoRefill = true;
-        }
-      }
-    }
-
-    // Payoff 2: Flip-Stomp Shockwave on nearby opponent(s) on the destination plane!
-    let stomp = false;
-    if (p.role === 'runner') {
-      const h = this.hunter;
-      if (h && h.alive && h.grav === p.grav && Math.hypot(h.x - p.x, h.y - p.y) <= CFG.FLIP_STOMP_R) {
-        this.slowT = Math.max(this.slowT, CFG.FLIP_STOMP_T);
-        this.slowK = Math.min(this.slowK, CFG.FLIP_STOMP_SLOW);
-        p.flipCD = 0; // ankle-breaker reset!
-        stomp = true;
-      }
-    } else {
-      for (const q of this.runnersAlive()) {
-        if (q.grav === p.grav && Math.hypot(q.x - p.x, q.y - p.y) <= CFG.FLIP_STOMP_R) {
-          q.stunT = Math.max(q.stunT, CFG.FLIP_STOMP_T);
-          stomp = true;
-        }
-      }
-    }
-
-    this.emit('flip', { id: p.id, grav: p.grav, x: p.x, y: p.y, broke, stomp, ammoRefill });
-    return true;
-  }
-
-  /** Walk in 3D: f = forward/back, s = right/left relative to p.theta (world horizontal). */
+  /** Walk in 3D: f = forward/back, s = right/left, each -1..1, relative to p.theta. */
   walk2(p, f, s, dt) {
     if (!f && !s) return;
     if (p.role === 'hunter' && this.t < CFG.HUNTER_FREEZE) return;
     const c = Math.cos(p.theta), sn = Math.sin(p.theta);
     const vx = c * f - sn * s, vy = sn * f + c * s, l = Math.hypot(vx, vy);
     const sp = p.role === 'hunter' ? this.hunterSpeed() : this.runnerSpeed(p);
-    const g = this.layerGrid(p.grav);
-    const canRam = p.role === 'hunter' || p.dashT > 0;
-    const onGlass = canRam ? (tx, ty) => {
-      if (!this.shatter(p.grav, tx, ty, p.id)) return false;
-      if (p.role === 'hunter') {
-        this.slowT = Math.max(this.slowT, this.weapon.ramT ?? CFG.GLASS_RAM_T);
-        this.slowK = Math.min(this.slowK, this.weapon.ramSlow ?? CFG.GLASS_RAM_SLOW);
-      }
-      return true;
-    } : null;
-    moveFree(p, (vx / l) * sp, (vy / l) * sp, dt, g, CFG.PLAYER_R, onGlass);
+    moveFree(p, (vx / l) * sp, (vy / l) * sp, dt, this.grid, CFG.PLAYER_R);
   }
 
+  /** A click: the hunter attacks, a survivor uses the held skill. False if a hunter cannot attack now. */
   act(p) {
     if (p.role !== 'hunter') { this.useSkill(p); return true; }
     const ok = this.attack(p, p.pitch);
@@ -405,108 +279,79 @@ export class Rules {
 
   runnersAlive() { return this.players.filter((p) => p.role === 'runner' && p.alive); }
 
-  /* ---------- vision & hunter map ---------- */
+  /* ---------- what the hunter gets to know ---------- */
 
-  mark(p) { return { id: p.id, x: p.x, y: p.y, grav: p.grav, css: p.css, t: this.t }; }
+  mark(p) { return { id: p.id, x: p.x, y: p.y, css: p.css, t: this.t }; }
 
+  /** Marks every survivor's current position on the hunter's map. */
   ping() {
     this.pings = this.runnersAlive().map((p) => this.mark(p));
     this.pingN++;
     this.pingT = CFG.PING_EVERY;
-    if (this.t > 0) this.emit('ping', {});
+    if (this.t > 0) this.emit('ping', {}); // the start of the hunt needs no extra signal
   }
 
-  runnerSpeed(p) {
-    const ceilK = p.grav === -1 ? CFG.CEIL_SPEED : 1;
-    const smashK = p.smashT > 0 ? CFG.FLIP_SMASH_MULT : 1;
-    const dashK = p.dashT > 0 ? SKILLS.dash.mult : 1;
-    const boostK = p.boostT > 0 ? OBJ.PORTAL_BOOST : 1;
-    const stunK = p.stunT > 0 ? 0.42 : 1;
-    return CFG.P2_SPEED * ceilK * Math.max(smashK, dashK, boostK) * stunK;
-  }
+  /* ---------- runner skills and objects ---------- */
+
+  runnerSpeed(p) { return CFG.P2_SPEED * (p.dashT > 0 ? SKILLS.dash.mult : 1) * (p.dazeT > 0 ? OBJ.PORTAL_SLOW : 1); }
 
   clearObjects() { this.objects = { orbs: [], portals: [], smokes: [], traps: [], portalCD: 0 }; }
 
-  /** True if a smoke cloud blocks the horizontal segment between (ax, ay) and (bx, by). */
-  smokeBlocked(ax, ay, bx, by) {
+  /** Line of sight that smoke clouds block (people standing right next to each other still see each other). */
+  sees(ax, ay, bx, by) {
+    if (!hasLOS(this.grid, ax, ay, bx, by)) return false;
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-    if (l2 < 0.64) return false;
-    return this.objects.smokes.some((s) => {
+    if (l2 < 0.64) return true;
+    return !this.objects.smokes.some((s) => {
       const u = Math.max(0, Math.min(1, ((s.x - ax) * dx + (s.y - ay) * dy) / l2));
       return Math.hypot(ax + dx * u - s.x, ay + dy * u - s.y) < s.r * 0.85;
     });
   }
 
-  /** Clear physical shot line in 3D (blocked by outer walls, glass walls, AND smoke). */
-  sees(ax, ay, bx, by, aGrav = 1, bGrav = 1) {
-    const ah = aGrav === -1 ? CFG.ROOM_H - CFG.EYE_H : CFG.EYE_H;
-    const bh = bGrav === -1 ? CFG.ROOM_H - CFG.BODY_H * 0.55 : CFG.BODY_H * 0.55;
-    if (!hasLOS3D(this.gridFloor, this.gridCeil, ax, ay, ah, bx, by, bh)) return false;
-    return !this.smokeBlocked(ax, ay, bx, by);
-  }
-
-  /** Visual sight through transparent glass (only blocked by opaque outer walls & smoke, within GLASS_VIEW). */
-  canSpot(ax, ay, bx, by) {
-    if (Math.hypot(bx - ax, by - ay) > CFG.GLASS_VIEW) return false;
-    if (!hasOpaqueLOS(this.gridFloor, ax, ay, bx, by)) return false;
-    return !this.smokeBlocked(ax, ay, bx, by);
-  }
-
-  /** Random reachable floor/ceiling tile on `grav` plane. */
-  freeSpot(gap, grav = 1) {
-    const g = this.layerGrid(grav), h = this.hunter, near = [h, ...this.objects.orbs, ...this.objects.portals];
-    const reach = grav === -1 ? this.reachCeil : this.reachFloor;
+  /** Random reachable floor tile, at least `gap` tiles from the hunter, orbs and portals if possible. */
+  freeSpot(gap) {
+    const g = this.grid, h = this.hunter, near = [h, ...this.objects.orbs, ...this.objects.portals];
     let best = null, bd = -1;
     for (let i = 0; i < 60 && bd < gap; i++) {
       const x = 1 + Math.floor(Math.random() * (g.w - 2)), y = 1 + Math.floor(Math.random() * (g.h - 2));
-      const idx = y * g.w + x;
-      if (g.isWall(x, y) || (reach && reach[idx] === Infinity)) continue;
+      if (this.reach[y * g.w + x] === Infinity || g.isWall(x, y)) continue;
       const d = Math.min(...near.map((o) => Math.hypot(o.x - x - 0.5, o.y - y - 0.5)));
-      if (d > bd) { bd = d; best = { x: x + 0.5, y: y + 0.5, grav }; }
+      if (d > bd) { bd = d; best = { x: x + 0.5, y: y + 0.5 }; }
     }
-    return best || { x: h.x, y: h.y, grav };
+    return best || { x: h.x, y: h.y };
   }
 
   placeObjects() {
     this.clearObjects();
     const h = this.hunter, o = this.objects;
-    this.reachFloor = this.reach = distFrom8(this.gridFloor, Math.floor(h.x), Math.floor(h.y));
-    // Find an open ceiling tile near hunter to seed ceiling reachability
-    let cx = Math.floor(h.x), cy = Math.floor(h.y);
-    if (this.gridCeil.isWall(cx, cy)) {
-      const open = this.gridCeil.cellTiles().find((c) => !this.gridCeil.isWall(c.x, c.y));
-      if (open) { cx = open.x; cy = open.y; }
-    }
-    this.reachCeil = distFrom8(this.gridCeil, cx, cy);
-
-    // Cross-layer slingshot portal pair: portal A on floor (1), portal B on ceiling (-1)!
-    const a = this.freeSpot(6, 1);
+    this.reach = distFrom8(this.grid, Math.floor(h.x), Math.floor(h.y));
+    const a = this.freeSpot(6);
     let b = null;
-    const off = (p) => Math.abs(Math.hypot(p.x - a.x, p.y - a.y) - OBJ.PORTAL_GAP);
+    const off = (p) => Math.abs(Math.hypot(p.x - a.x, p.y - a.y) - OBJ.PORTAL_GAP); // a short hop, not a trip across the map
     for (let i = 0; i < 24; i++) {
-      const c = this.freeSpot(6, -1);
+      const c = this.freeSpot(6);
       if (!b || off(c) < off(b)) b = c;
     }
     o.portals.push(a, b);
-
+    // Every runner gets one orb a short run away, on the side away from the hunter.
     const kinds = makeRng(this.seed).shuffle([...SKILL_IDS]);
     this.runnersAlive().forEach((p, i) => {
       const s = this.spotNear(p);
-      if (s) o.orbs.push({ ...s, grav: 1, kind: kinds[i % kinds.length], n: ++this.objN });
+      if (s) o.orbs.push({ ...s, kind: kinds[i % kinds.length], n: ++this.objN });
     });
     while (o.orbs.length < OBJ.ORBS) this.spawnOrb();
     this.orbT = OBJ.ORB_RESPAWN;
   }
 
   spotNear(p) {
-    const g = this.gridFloor, d = distFrom8(g, Math.floor(p.x), Math.floor(p.y)), { orbs, portals } = this.objects;
+    const g = this.grid, d = distFrom8(g, Math.floor(p.x), Math.floor(p.y)), { orbs, portals } = this.objects;
     let best = null, bv = -Infinity;
     for (let y = 1; y < g.h - 1; y++) {
       for (let x = 1; x < g.w - 1; x++) {
         const i = y * g.w + x;
         if (g.isWall(x, y) || d[i] < 2 || d[i] > 4) continue;
         if ([...orbs, ...portals].some((o) => Math.hypot(o.x - x - 0.5, o.y - y - 0.5) < 1)) continue;
-        const v = this.reachFloor[i] + Math.random();
+        const v = this.reach[i] + Math.random();
         if (v > bv) { bv = v; best = { x: x + 0.5, y: y + 0.5 }; }
       }
     }
@@ -514,11 +359,10 @@ export class Rules {
   }
 
   spawnOrb() {
+    // Prefer kinds that are not on the map yet.
     const o = this.objects.orbs, missing = SKILL_IDS.filter((id) => !o.some((q) => q.kind === id));
     const pool = missing.length ? missing : SKILL_IDS;
-    const ceilCount = o.filter((q) => q.grav === -1).length;
-    const grav = ceilCount < 5 ? -1 : 1; // keep ~5 orbs on ceiling, ~7 on floor
-    o.push({ ...this.freeSpot(4, grav), kind: pool[Math.floor(Math.random() * pool.length)], n: ++this.objN });
+    o.push({ ...this.freeSpot(4), kind: pool[Math.floor(Math.random() * pool.length)], n: ++this.objN });
   }
 
   updateObjects(dt) {
@@ -536,7 +380,7 @@ export class Rules {
       p.shieldT = Math.max(0, p.shieldT - dt);
       p.dazeT = Math.max(0, p.dazeT - dt);
       if (!p.skill) {
-        const i = o.orbs.findIndex((q) => q.grav === p.grav && Math.hypot(q.x - p.x, q.y - p.y) < OBJ.PICK_R);
+        const i = o.orbs.findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < OBJ.PICK_R);
         if (i >= 0) {
           p.skill = o.orbs[i].kind;
           o.orbs.splice(i, 1);
@@ -544,32 +388,30 @@ export class Rules {
         }
       }
       if (o.portalCD <= 0) {
-        const i = o.portals.findIndex((q) => q.grav === p.grav && Math.hypot(q.x - p.x, q.y - p.y) < OBJ.PORTAL_R);
+        const i = o.portals.findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < OBJ.PORTAL_R);
         if (i >= 0) this.teleport(p, o.portals[1 - i]);
       }
     }
     for (const t of o.traps) t.arm -= dt;
-    const hit = o.traps.findIndex((t) => t.arm <= 0 && t.grav === h.grav && Math.hypot(t.x - h.x, t.y - h.y) < SKILLS.trap.r);
+    const hit = o.traps.findIndex((t) => t.arm <= 0 && Math.hypot(t.x - h.x, t.y - h.y) < SKILLS.trap.r);
     if (hit >= 0) {
       o.traps.splice(hit, 1);
       this.slowT = SKILLS.trap.slowT;
       this.slowK = SKILLS.trap.slow;
       this.trapped = true;
-      this.emit('trap', { id: h.id, x: h.x, y: h.y, grav: h.grav });
+      this.emit('trap', { id: h.id, x: h.x, y: h.y });
     }
   }
 
   teleport(p, to) {
     p.x = p.px = to.x;
     p.y = p.py = to.y;
-    p.grav = to.grav;
     this.objects.portalCD = OBJ.PORTAL_CD;
-    p.boostT = OBJ.PORTAL_BOOST_T; // fast slingshot burst!
-    this.pings = [...this.pings.filter((m) => m.id !== p.id), this.mark(p)];
-    const g = this.layerGrid(p.grav);
-    if (p.human) p.theta = DIR_ANGLE[openDir(g, Math.floor(to.x), Math.floor(to.y))];
-    else if (p.ai2) p.ai2.wp = null;
-    this.emit('portal', { id: p.id, x: p.x, y: p.y, grav: p.grav, th: p.theta });
+    p.dazeT = OBJ.PORTAL_SLOW_T;
+    this.pings = [...this.pings.filter((m) => m.id !== p.id), this.mark(p)]; // the hunter sees where they came out
+    if (p.human) p.theta = DIR_ANGLE[openDir(this.grid, Math.floor(to.x), Math.floor(to.y))]; // do not come out facing a wall
+    else p.ai2.wp = null;
+    this.emit('portal', { id: p.id, x: p.x, y: p.y, th: p.theta });
   }
 
   useSkill(p) {
@@ -579,17 +421,18 @@ export class Rules {
     p.stats.skills++;
     if (s.id === 'dash') p.dashT = s.time;
     else if (s.id === 'shield') p.shieldT = s.time;
-    else if (s.id === 'smoke') this.objects.smokes.push({ x: p.x, y: p.y, grav: p.grav, r: s.r, t: s.time, n: ++this.objN });
-    else this.objects.traps.push({ x: p.x, y: p.y, grav: p.grav, r: 0.9, arm: s.arm, n: ++this.objN });
-    this.emit('skill', { id: p.id, kind: s.id, x: p.x, y: p.y, grav: p.grav });
+    else if (s.id === 'smoke') this.objects.smokes.push({ x: p.x, y: p.y, r: s.r, t: s.time, n: ++this.objN });
+    else this.objects.traps.push({ x: p.x, y: p.y, r: 0.9, arm: s.arm, n: ++this.objN });
+    this.emit('skill', { id: p.id, kind: s.id, x: p.x, y: p.y });
   }
 
-  /* ---------- 3D dual-layer attacks ---------- */
+  /* ---------- attacks ---------- */
 
   canAttack() {
     return this.ammo > 0 && this.fireCD <= 0 && this.t >= CFG.HUNTER_FREEZE && this.endTimer < 0 && !(this.axe && this.axe.state !== 'hand');
   }
 
+  /** One use of the current weapon along h.theta. Bots pass their target (only the pistol needs it). */
   attack(h, pitch, target = null) {
     if (!this.canAttack()) return false;
     const w = this.weapon;
@@ -603,81 +446,62 @@ export class Rules {
     return true;
   }
 
-  /** Pistol shot in 3D: hits nearest runner before any wall/glass, or shatters the first glass wall hit. */
+  /** Pistol shot of a person: what it hits and where it ends. */
   aimShot(me, pitch) {
     const dx = Math.cos(me.theta), dy = Math.sin(me.theta), tanP = Math.tan(pitch);
-    const oh = this.eyeH(me), maxR = this.weapon.reach || CFG.SHOT_RANGE;
-    const ray = castRay3D(this.gridFloor, this.gridCeil, me.x, me.y, oh, dx, dy, tanP, maxR);
-    let hit = null, hs = ray.dist, hh = ray.h;
+    let hit = null, hs = castRay(this.grid, me.x, me.y, dx, dy, CFG.SHOT_RANGE);
     for (const r of this.runnersAlive()) {
       if (r.hidden) continue;
       const rx = r.x - me.x, ry = r.y - me.y, along = rx * dx + ry * dy;
       if (along <= 0 || along >= hs) continue;
       if (Math.abs(rx * dy - ry * dx) > CFG.HIT_R) continue;
-      const h = oh + tanP * along * CFG.TILE;
-      const [lo, hi] = this.bodyRange(r);
-      if (h < lo || h > hi) continue;
+      const h = CFG.EYE_H + tanP * along * CFG.TILE; // bullet height (m) when it passes the target
+      if (h < 0 || h > CFG.BODY_H + 0.15) continue;
       hit = r;
       hs = along;
-      hh = h;
     }
-    return {
-      hit,
-      end: { x: me.x + dx * hs, y: me.y + dy * hs, h: hh },
-      glass: !hit && ray.glass ? ray : null,
-    };
+    return { hit, end: this.rayEnd(me, me.theta, tanP, hs, !!hit) };
   }
 
   aimedShot(me, pitch) {
-    const { hit, end, glass } = this.aimShot(me, pitch);
+    const { hit, end } = this.aimShot(me, pitch);
     this.emit('shot', { id: me.id, ends: [end] });
     if (hit) this.kill(me, hit);
-    else if (glass && this.shatter(glass.layer, glass.gx, glass.gy, me.id)) {
-      if (this.weapon.ammo) this.ammo++;
-      this.fireCD = Math.max(this.fireCD, 1.65);
-    }
+  }
+
+  /** Where a ray from eye height stops: at distance s (tiles), or earlier on the floor. */
+  rayEnd(p, theta, tanP, s, hit = false) {
+    let h = CFG.EYE_H + tanP * s * CFG.TILE;
+    if (!hit && h < 0) { s = CFG.EYE_H / (-tanP * CFG.TILE); h = 0; }
+    else if (!hit && h > CFG.WALL_H) { s = CFG.SHOT_RANGE; h = CFG.EYE_H + tanP * s * CFG.TILE; }
+    return { x: p.x + Math.cos(theta) * s, y: p.y + Math.sin(theta) * s, h };
   }
 
   botShot(b, target) {
-    const oh = this.eyeH(b), th = this.bodyCenterH(target);
     const d = Math.hypot(target.x - b.x, target.y - b.y);
-    const dx = (target.x - b.x) / Math.max(d, 1e-6), dy = (target.y - b.y) / Math.max(d, 1e-6);
-    const tanP = (th - oh) / Math.max(d * CFG.TILE, 0.1);
-    const maxR = this.weapon.reach || CFG.SHOT_RANGE;
-    const ray = castRay3D(this.gridFloor, this.gridCeil, b.x, b.y, oh, dx, dy, tanP, Math.min(maxR, d + 0.5));
-    if (ray.glass && ray.dist < d - 0.1) {
-      const end = { x: b.x + dx * ray.dist, y: b.y + dy * ray.dist, h: ray.h };
-      this.emit('shot', { id: b.id, ends: [end] });
-      if (this.shatter(ray.layer, ray.gx, ray.gy, b.id) && this.weapon.ammo) this.ammo++;
-      this.fireCD = Math.max(this.fireCD, 1.65);
-      return;
-    }
-    const crossPen = b.grav !== target.grav ? 0.92 : 1;
-    const chance = Math.max(0.3, Math.min(0.9, 0.95 - 0.045 * d)) * crossPen * (target.human ? 0.85 : 1);
+    const chance = Math.max(0.3, Math.min(0.9, 0.95 - 0.045 * d)) * (target.human ? 0.85 : 1);
     const hit = Math.random() < 1 - (1 - chance) * DIFFS[this.diff].err;
     let to;
-    if (hit) to = { x: target.x, y: target.y, h: th };
+    if (hit) to = { x: target.x, y: target.y, h: 1.1 };
     else {
       const side = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.6);
       const ang = Math.atan2(target.y - b.y, target.x - b.x) + Math.atan2(side, Math.max(d, 1));
-      const mray = castRay3D(this.gridFloor, this.gridCeil, b.x, b.y, oh, Math.cos(ang), Math.sin(ang), tanP, CFG.SHOT_RANGE);
-      to = { x: b.x + Math.cos(ang) * mray.dist, y: b.y + Math.sin(ang) * mray.dist, h: mray.h };
-      if (mray.glass) this.shatter(mray.layer, mray.gx, mray.gy, b.id);
+      const dist = castRay(this.grid, b.x, b.y, Math.cos(ang), Math.sin(ang), CFG.SHOT_RANGE + 6);
+      to = { x: b.x + Math.cos(ang) * dist, y: b.y + Math.sin(ang) * dist, h: 0.6 + Math.random() * 1.2 };
     }
     this.emit('shot', { id: b.id, ends: [to] });
     if (hit) this.kill(b, target);
   }
 
-  /** Knife: nearest runner on the SAME gravity plane within arm's reach. */
+  /** Knife: the nearest runner in front, within arm's reach. */
   meleeTarget(h) {
-    const w = this.weapon, g = this.layerGrid(h.grav);
+    const w = this.weapon;
     let best = null, bd = w.reach;
     for (const r of this.runnersAlive()) {
-      if (r.hidden || r.grav !== h.grav) continue;
       const d = Math.hypot(r.x - h.x, r.y - h.y);
-      if (d > bd) continue;
+      if (d > bd || r.hidden) continue;
       if (d > 0.15 && Math.abs(angleDiff(h.theta, Math.atan2(r.y - h.y, r.x - h.x))) > w.arcR) continue;
-      if (!hasLOS(g, h.x, h.y, r.x, r.y)) continue;
+      if (!hasLOS(this.grid, h.x, h.y, r.x, r.y)) continue;
       best = r;
       bd = d;
     }
@@ -686,69 +510,49 @@ export class Rules {
 
   swing(h) {
     const w = this.weapon, hit = this.meleeTarget(h);
-    // Slash also shatters any glass tile directly in front on the same plane!
-    let broke = false;
-    const dx = Math.cos(h.theta), dy = Math.sin(h.theta);
-    for (const step of [0.55, 1.05]) {
-      const tx = Math.floor(h.x + dx * step), ty = Math.floor(h.y + dy * step);
-      if (this.shatter(h.grav, tx, ty, h.id)) broke = true;
-    }
-    this.slowT = hit ? w.hitT : broke ? 0.2 : w.missT;
-    this.slowK = hit ? w.hitSlow : broke ? 0.8 : w.missSlow;
+    this.slowT = hit ? w.hitT : w.missT;
+    this.slowK = hit ? w.hitSlow : w.missSlow;
     this.emit('swing', { id: h.id, hit: !!hit });
     if (hit) this.kill(h, hit);
   }
 
-  /** Shotgun: everyone inside the 3D cone within range and with clear 3D LOS. */
+  /** Shotgun: everyone inside the cone, within range and not behind a wall. */
   blastTargets(h, pitch) {
     const w = this.weapon, tanP = Math.tan(pitch), dx = Math.cos(h.theta), dy = Math.sin(h.theta);
-    const oh = this.eyeH(h);
     return this.runnersAlive().filter((r) => {
       const rx = r.x - h.x, ry = r.y - h.y, along = rx * dx + ry * dy;
       if (r.hidden || along <= 0 || Math.hypot(rx, ry) > w.reach) return false;
       const spread = along * w.tanSpread;
       if (Math.abs(rx * dy - ry * dx) > CFG.HIT_R + spread) return false;
-      const y = oh + tanP * along * CFG.TILE, sm = spread * CFG.TILE;
-      const [lo, hi] = this.bodyRange(r);
-      return y + sm >= lo && y - sm <= hi && hasLOS3D(this.gridFloor, this.gridCeil, h.x, h.y, oh, r.x, r.y, this.bodyCenterH(r));
+      const y = CFG.EYE_H + tanP * along * CFG.TILE, sm = spread * CFG.TILE;
+      return y + sm >= 0 && y - sm <= CFG.BODY_H && hasLOS(this.grid, h.x, h.y, r.x, r.y);
     });
   }
 
-  /** Pellets cast in 3D, also collecting glass tiles hit for shattering. */
-  blastTrace(h, pitch) {
-    const w = this.weapon, oh = this.eyeH(h), ends = [], glassHits = new Map();
+  /** Where the pellets land (looks only). */
+  blastEnds(h, pitch) {
+    const w = this.weapon, ends = [];
     for (let i = 0; i < 9; i++) {
       const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * Math.atan(w.tanSpread);
       const th = h.theta + Math.cos(a) * r;
-      const p = pitch + Math.sin(a) * r;
-      const ray = castRay3D(this.gridFloor, this.gridCeil, h.x, h.y, oh, Math.cos(th), Math.sin(th), Math.tan(p), w.reach);
-      ends.push({ x: h.x + Math.cos(th) * ray.dist, y: h.y + Math.sin(th) * ray.dist, h: ray.h });
-      if (ray.glass && ray.dist <= w.reach * 0.92) {
-        const key = `${ray.layer}:${ray.gx},${ray.gy}`;
-        if (!glassHits.has(key)) glassHits.set(key, ray);
-      }
+      const s = castRay(this.grid, h.x, h.y, Math.cos(th), Math.sin(th), w.reach);
+      ends.push(this.rayEnd(h, th, Math.tan(pitch + Math.sin(a) * r), s, true));
     }
-    return { ends, glassHits: [...glassHits.values()] };
+    return ends;
   }
-
-  blastEnds(h, pitch) { return this.blastTrace(h, pitch).ends; }
 
   blast(h, pitch) {
     const hits = this.blastTargets(h, pitch);
-    const { ends, glassHits } = this.blastTrace(h, pitch);
-    this.emit('blast', { id: h.id, ends });
-    let broke = 0;
-    for (const g of glassHits) if (this.shatter(g.layer, g.gx, g.gy, h.id)) broke++;
-    if (!hits.length && broke > 0 && this.weapon.ammo) this.ammo++; // breaching glass without a kill refunds the shell
+    this.emit('blast', { id: h.id, ends: this.blastEnds(h, pitch) });
     for (const r of hits) this.kill(h, r);
   }
 
   throwAxe(h, pitch) {
     const w = this.weapon;
     this.axe = {
-      state: 'fly', x: h.x, y: h.y, h: this.eyeH(h), grav: h.grav, pierce: 1, theta: h.theta,
+      state: 'fly', x: h.x, y: h.y, h: 1.5, theta: h.theta,
       vx: (Math.cos(h.theta) * w.flySpeed) / CFG.TILE, vy: (Math.sin(h.theta) * w.flySpeed) / CFG.TILE,
-      vh: Math.max(-2.2, Math.min(2.2, Math.tan(pitch))) * w.flySpeed,
+      vh: Math.max(-2, Math.min(1, Math.tan(pitch))) * w.flySpeed,
     };
     this.emit('throw', { id: h.id });
   }
@@ -756,65 +560,42 @@ export class Rules {
   updateAxe(dt) {
     const a = this.axe, w = this.weapon, h = this.hunter;
     if (a.state === 'ground') {
-      if (a.grav === h.grav && Math.hypot(a.x - h.x, a.y - h.y) <= w.pickR) {
+      if (Math.hypot(a.x - h.x, a.y - h.y) <= w.pickR) {
         a.state = 'hand';
         this.fireCD = w.cd;
         this.emit('grab', { id: h.id });
       }
     } else if (a.state === 'fly') {
       const n = Math.max(1, Math.ceil((w.flySpeed * dt) / 0.3)), s = dt / n;
-      const ceilBot = CFG.ROOM_H - CFG.WALL_H;
       for (let i = 0; i < n && a.state === 'fly'; i++) {
         const ox = a.x, oy = a.y;
         a.x += a.vx * s;
         a.y += a.vy * s;
         a.h += a.vh * s;
-        a.vh -= w.gravity * a.grav * s; // arcs toward the thrower's plane
-        const tx = Math.floor(a.x), ty = Math.floor(a.y);
-        const outerWall = tx < 0 || ty < 0 || tx >= this.gridFloor.w || ty >= this.gridFloor.h || (!this.gridFloor.inner[ty * this.gridFloor.w + tx] && this.gridFloor.t[ty * this.gridFloor.w + tx]);
-        if (outerWall) { a.x = ox; a.y = oy; this.landAxe(a.h > CFG.ROOM_H / 2 ? -1 : 1); break; }
-        // Check floor / ceiling glass hit: axe shatters 1 glass pane and keeps flying!
-        const hitLayer = a.h <= CFG.WALL_H && this.gridFloor.isWall(tx, ty) ? 1 : a.h >= ceilBot && this.gridCeil.isWall(tx, ty) ? -1 : 0;
-        if (hitLayer) {
-          this.shatter(hitLayer, tx, ty, h.id);
-          if (a.pierce > 0) {
-            a.pierce--;
-            a.vx *= 0.85;
-            a.vy *= 0.85;
-          } else {
-            a.x = ox;
-            a.y = oy;
-            this.landAxe(hitLayer);
-            break;
-          }
+        a.vh -= w.gravity * s;
+        if (this.grid.isWall(Math.floor(a.x), Math.floor(a.y))) { a.x = ox; a.y = oy; this.landAxe(); break; }
+        if (this.endTimer < 0 && a.h < CFG.BODY_H + 0.3) {
+          const hit = this.runnersAlive().find((r) => Math.hypot(r.x - a.x, r.y - a.y) <= w.hitR);
+          if (hit) { this.kill(h, hit); this.landAxe(); break; }
         }
-        if (this.endTimer < 0) {
-          const hit = this.runnersAlive().find((r) => {
-            const [lo, hi] = this.bodyRange(r);
-            return a.h >= lo - 0.15 && a.h <= hi + 0.15 && Math.hypot(r.x - a.x, r.y - a.y) <= w.hitR;
-          });
-          if (hit) { this.kill(h, hit); this.landAxe(hit.grav); break; }
-        }
-        if (a.h <= 0) this.landAxe(1);
-        else if (a.h >= CFG.ROOM_H) this.landAxe(-1);
+        if (a.h <= 0) this.landAxe();
       }
     }
   }
 
-  landAxe(grav = 1) {
+  landAxe() {
     const a = this.axe;
     a.state = 'ground';
-    a.grav = grav;
-    a.h = grav === -1 ? CFG.ROOM_H : 0;
-    resolveCircle(a, this.layerGrid(grav), 0.15);
-    this.emit('land', { x: a.x, y: a.y, grav });
+    a.h = 0;
+    resolveCircle(a, this.grid, 0.12);
+    this.emit('land', { x: a.x, y: a.y });
   }
 
   kill(killer, victim) {
     if (!victim.alive) return;
-    if (victim.shieldT > 0) {
+    if (victim.shieldT > 0) { // the shield takes the hit and breaks
       victim.shieldT = 0;
-      this.emit('block', { id: victim.id, x: victim.x, y: victim.y, grav: victim.grav });
+      this.emit('block', { id: victim.id, x: victim.x, y: victim.y });
       return;
     }
     victim.alive = false;
@@ -822,7 +603,7 @@ export class Rules {
     killer.kills++;
     killer.stats.kills++;
     killer.stats.hits++;
-    this.emit('kill', { k: killer.id, v: victim.id, n: killer.kills, x: victim.x, y: victim.y, grav: victim.grav });
+    this.emit('kill', { k: killer.id, v: victim.id, n: killer.kills, x: victim.x, y: victim.y });
   }
 
   /* ---------- results ---------- */

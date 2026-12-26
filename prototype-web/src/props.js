@@ -9,8 +9,9 @@ const CORNERS = {
   ruins: [[3, 0.42], [3, 0.38], [4, 0.45], [2, 0.45]],
   factory: [[3, 0.4], [3, 0.4], [3, 0.48], [2, 0.42]],
   night: [[3, 0.48], [2, 0.4], [3, 0.4], [2, 0.48]],
+  site: [[3, 0.42], [3, 0.46], [2, 0.44], [2, 0.4]],
 };
-const ARCHES = { ruins: 1, factory: 1, night: 2 }; // number of kinds
+const ARCHES = { ruins: 1, factory: 1, night: 2, site: 2 }; // number of kinds
 const INSET = T / 2 - 0.58; // corner props stand this far from the tile centre along both axes
 
 const weighted = (list, rng) => {

@@ -1,5 +1,6 @@
-// Weapon definitions for NHG: Glass Flip.
-// Balance is checked with `node tools/balance.mjs`: keep average kills per hunt close across all 4 weapons.
+// Weapon definitions. One weapon spawns per round; whoever picks it up hunts with it.
+// Balance is checked with `node tools/balance.mjs` (thousands of simulated hunts): keep the average
+// kills per hunt close to each other when changing a number here.
 // Units: metres, seconds, degrees. Tile values are derived at the bottom.
 import { CFG } from './config.js';
 
@@ -7,55 +8,49 @@ export const WEAPONS = {
   gun: {
     id: 'gun', kind: 'gun', name: '권총', obj: '권총을',
     ammo: 4,
-    speed: 0.79,
-    flipCD: 4.1,
-    cd: 0.82, botCd: 1.65,
-    reachM: 25,              // 6.25 tiles: crisp high-speed mid-range
-    threatCost: 7,
-    aimSlow: 0.66,
-    pro: '원거리 · 유리 파쇄 탄약 보존 · 관통 반전 시 +1발', con: '가장 느림 · 4발 다 쓰면 라운드 끝',
-    runnerTip: '유리 관통 반전으로 터보 가속',
+    speed: 1.03,             // hunter speed relative to runners: the longer the reach, the slower
+    cd: 0.35, botCd: 0.9,    // s between attacks
+    reachM: CFG.SHOT_RANGE * CFG.TILE,
+    threatCost: 7,           // how strongly runner bots avoid tiles this weapon can reach
+    aimSlow: 0.8,            // bot hunters slow down while aiming
+    pro: '사거리 제한 없음', con: '가장 느림 · 4발 다 쓰면 라운드 끝',
+    runnerTip: '시야에서 벗어나기',
   },
   knife: {
     id: 'knife', kind: 'melee', name: '칼', obj: '칼을',
-    ammo: 0,
-    speed: 1.16,
-    flipCD: 2.38,
-    ramSlow: 0.48, ramT: 0.42,
-    cd: 0.60,
-    reachM: 2.22, arc: 42,
-    missSlow: 0.50, missT: 0.84,
-    hitSlow: 0.30, hitT: 1.42,
+    ammo: 0,                 // 0 = unlimited
+    speed: 1.28,
+    cd: 0.6,
+    reachM: 2.2, arc: 40,    // half angle of the swing
+    missSlow: 0.5, missT: 0.9, // after a miss: speed factor and duration
+    hitSlow: 0.3, hitT: 1.5,  // after a kill: long recovery so groups are not wiped at once
     threatM: 10, threatCost: 0,
     aimSlow: 1,
-    pro: '가장 빠름 · 빠른 천장 반전 · 유리 돌파', con: '같은 층 코앞까지 붙어야 함',
-    runnerTip: '충격파 반전으로 스턴 + 쿨 리셋',
+    pro: '가장 빠름 · 무제한', con: '코앞까지 붙어야 함 · 휘두르면 느려짐',
+    runnerTip: '거리 벌리기, 휘두른 직후가 기회',
   },
   shotgun: {
     id: 'shotgun', kind: 'blast', name: '산탄총', obj: '산탄총을',
     ammo: 3,
-    speed: 1.00,
-    flipCD: 3.8,
-    cd: 1.85,
-    reachM: 9.2, spread: 7,
+    speed: 1.17,
+    cd: 1.6,
+    reachM: 12, spread: 7,   // half angle; everyone inside the cone is hit
     threatCost: 7,
     aimSlow: 1,
-    pro: '넓게 퍼짐 · 앞 유리 한 방 파쇄 · 관통 반전 +1발', con: '9.2m까지만 닿음 · 3발',
-    runnerTip: '유리가 깨지면 즉시 천장으로 회피',
+    pro: '넓게 퍼짐 · 한 발에 여러 명', con: '12m까지만 닿음 · 3발',
+    runnerTip: '12m 밖이면 안전',
   },
   axe: {
     id: 'axe', kind: 'throw', name: '투척 도끼', obj: '투척 도끼를',
     ammo: 0,
-    speed: 1.18,
-    flipCD: 2.5,
-    ramSlow: 0.50, ramT: 0.40,
-    cd: 0.80,
-    reachM: 19,
-    flySpeed: 31, gravity: 5.4, hitRM: 0.92, pickRM: 1.8,
+    speed: 1.22,
+    cd: 0.9,                 // also the wait after picking it up again
+    reachM: 18,              // useful range (the axe drops with gravity)
+    flySpeed: 24, gravity: 6, hitRM: 0.8, pickRM: 1.4,
     threatCost: 7,
     aimSlow: 1,
-    pro: '고속 투척 · 유리 1장 뚫고 비행', con: '던지면 주우러 가야 함',
-    runnerTip: '도끼 날아오면 천장 반전 · 던진 직후가 기회',
+    pro: '멀리 던짐 · 무제한', con: '하나뿐, 던지면 주우러 가야 함',
+    runnerTip: '직선 통로 피하기, 던진 직후가 기회',
   },
 };
 
@@ -63,8 +58,8 @@ export const WEAPON_IDS = Object.keys(WEAPONS);
 
 const D2R = Math.PI / 180;
 export function derive(w) {
-  w.reach = w.reachM / CFG.TILE;
-  w.threat = (w.threatM ?? w.reachM) / CFG.TILE;
+  w.reach = w.reachM / CFG.TILE;                                  // tiles
+  w.threat = (w.threatM ?? w.reachM) / CFG.TILE;                  // tiles: runner warning range
   if (w.arc) w.arcR = w.arc * D2R;
   if (w.spread) w.tanSpread = Math.tan(w.spread * D2R);
   if (w.hitRM) w.hitR = w.hitRM / CFG.TILE;

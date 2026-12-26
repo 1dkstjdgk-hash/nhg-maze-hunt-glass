@@ -4,6 +4,7 @@ import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Game } from './game.js';
+import { EscapeGame } from './escape/game.js';
 import { OnlineGame, findServer } from './online.js';
 import { settings, saveSettings } from './settings.js';
 import { isCode, cleanName } from './proto.js';
@@ -20,26 +21,34 @@ function start(data) {
   let game, parts;
   try {
     parts = [new World(canvas), new Hud(), new Input(canvas), new Sfx()];
-    game = new Game(...parts, data || {});
+    game = new EscapeGame(...parts, () => solo());
   } catch (err) {
     fail(err);
     return;
   }
   window.__game = game; // handy for debugging from the console
-  const use = (g) => { game = window.__game = g; };
+  const use = (g) => { game.close?.(); game = window.__game = g; };
 
   // Online rooms, on pages that are served together with a room server. An invite link ends in #CODE.
   const hud = parts[1];
   const invited = () => { const c = location.hash.slice(1).toUpperCase(); return isCode(c) ? c : null; };
   let server = null;
+  let saved = data || {}; // a weapon hunt that was running before a hot reload
+  // The escape mode comes first; the weapon hunt and its online rooms are one click away.
+  const escape = () => { game.close?.(); use(new EscapeGame(...parts, () => solo())); };
   const solo = () => {
     history.replaceState(null, '', location.pathname + location.search);
-    use(new Game(...parts, {}, () => lobby()));
+    game.close?.();
+    use(new Game(...parts, saved, server ? () => lobby() : null));
+    saved = {};
+    game.onEscape = escape;
+    game.showMenu(null);
   };
   const enter = (room, name) => {
     settings.name = cleanName(name);
     saveSettings();
     parts[3].init();
+    game.close?.(); // first: the new game builds its maze in the style that is on
     const g = new OnlineGame(...parts, { url: server, room, name: settings.name, onLeave: (text) => { solo(); if (text) lobby(null, text); } });
     const seen = g.got_room.bind(g);
     g.got_room = (m) => { if (invited() !== m.code) history.replaceState(null, '', `#${m.code}`); seen(m); };
@@ -52,8 +61,10 @@ function start(data) {
   findServer().then((url) => {
     server = url;
     if (!url || game.state !== 'menu') return;
-    game.onOnline = () => lobby();
-    game.showMenu(game.resume);
+    if (game instanceof Game) {
+      game.onOnline = () => lobby();
+      game.showMenu(game.resume);
+    }
     visit();
   });
   addEventListener('hashchange', visit);

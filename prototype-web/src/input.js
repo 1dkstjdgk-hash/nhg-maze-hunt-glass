@@ -1,39 +1,47 @@
-// Keyboard and mouse for NHG: Glass Flip.
-// Left-click: Attack / Use skill. Space or Right-click: Gravity Flip (Floor <-> Ceiling).
+// Keyboard and mouse. Uses e.code so it works with a Korean keyboard layout / IME.
+//
+// Mouse: works like a normal first-person shooter. For the whole match the pointer is locked to the
+// game, so the cursor is invisible and cannot leave the window. The game does not run without the lock
+// (see Game.frame): losing it pauses, and a window that forbids it cannot start a match.
+// Movement is read raw where the browser supports it (no Windows pointer acceleration) and is only ever
+// multiplied by a constant, so the same hand movement always turns the view by the same angle.
 const DIR_KEYS = { KeyD: 0, ArrowRight: 0, KeyS: 1, ArrowDown: 1, KeyA: 2, ArrowLeft: 2, KeyW: 3, ArrowUp: 3 };
 const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
+/** Typing a name must not press the game's keys: with a Korean layout M is ㅡ, and M mutes. */
 const typing = (e) => e.target instanceof HTMLInputElement && e.target.type === 'text';
 
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.down = new Set();
-    this.dirStack = [];
+    this.dirStack = [];        // held direction keys, most recent last
     this.mdx = 0;
     this.mdy = 0;
     this.fire = false;
-    this.flip = false;
-    this.play = false;
-    this.look = false;
+    this.play = false;         // a match is running: the pointer belongs to the game
+    this.free = false;         // ... but the cursor stays visible: for the map, and for windows that forbid the lock
+    this.clicks = [];          // clicks on the map since the last look, [x, y, button] in window pixels
+    this.look = false;         // 3D phase, alive: mouse movement turns the view
     this.locked = false;
     this.everLocked = false;
-    this.raw = true;
-    this.refused = false;
-    this.pending = 0;
+    this.raw = true;           // ask for unaccelerated movement; false once the browser refused that
+    this.refused = false;      // this window does not allow the pointer lock
+    this.pending = 0;          // time the current lock request was sent, 0 = none
     this.retryAt = 0;
     this.onKey = null;
-    this.onLost = null;
+    this.onLost = null;        // the player left the game: Esc, or another window came to the front
 
     addEventListener('keydown', (e) => {
       if (BLOCK.has(e.code) && !(e.target instanceof HTMLElement && e.target.closest('#overlay'))) e.preventDefault();
+      if (e.code === 'Tab' && this.play) e.preventDefault(); // must not move the focus
       if (e.repeat || typing(e)) return;
       this.down.add(e.code);
       if (e.code in DIR_KEYS) {
         this.dirStack = this.dirStack.filter((c) => c !== e.code);
         this.dirStack.push(e.code);
       }
-      if (e.code === 'Space') this.flip = true;
+      if (e.code === 'Space') this.fire = true;
       this.onKey?.(e.code);
     });
     addEventListener('keyup', (e) => {
@@ -47,18 +55,17 @@ export class Input {
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.play) this.onLost?.(); });
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked || !this.look) return;
+      if (!(this.locked || this.free) || !this.look) return;
       this.mdx += e.movementX || 0;
       this.mdy += e.movementY || 0;
     });
     document.addEventListener('mousedown', (e) => {
       if (!this.play) return;
-      if (e.button === 0) {
-        if (this.locked) this.fire = true;
-        else this.tryLock();
-      } else if (e.button === 2 && this.locked) {
-        this.flip = true;
-      }
+      if (this.free && (e.button === 0 || e.button === 2)) this.clicks.push([e.clientX, e.clientY, e.button]);
+      if (e.button !== 0) return;
+      if (this.free) { this.fire = true; return; }
+      if (this.locked) this.fire = true;
+      else this.tryLock(); // this click only brings the mouse back into the game, it does not shoot
     });
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
@@ -68,34 +75,40 @@ export class Input {
         this.everLocked = true;
         this.refused = false;
         this.mdx = this.mdy = 0;
-        this.fire = this.flip = false;
-        if (!this.play) document.exitPointerLock();
-      } else if (was && this.play) {
-        this.retryAt = performance.now() + 1300;
+        this.fire = false;
+        if (!this.play) document.exitPointerLock(); // the match ended while the request was on its way
+      } else if (was && this.play && !this.free) {
+        this.retryAt = performance.now() + 1300; // browsers refuse a new lock right after Esc
         this.onLost?.();
       }
     });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // The right button is a command on the map, also where a panel lies over it.
+    document.addEventListener('contextmenu', (e) => { if (this.play || e.target === canvas) e.preventDefault(); });
   }
 
-  setPlay(on) {
+  /** A match is being played (lock the pointer, unless free) or a screen with buttons is up (release it). */
+  setPlay(on, free = false) {
     if (on && !this.play) this.refused = false;
     this.play = on;
-    if (on) this.tryLock();
+    this.free = on && free;
+    this.clicks = [];
+    if (on && !free) this.tryLock();
     else if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
 
+  /** Turn 3D mouse look on (phase 2, alive) or off. */
   setLook(on) {
     if (on === this.look) return;
     this.look = on;
     this.mdx = this.mdy = 0;
-    this.fire = this.flip = false;
+    this.fire = false;
   }
 
+  /** Browsers want a recent click or key press for this; without one it does nothing. */
   tryLock() {
     const now = performance.now();
-    if (this.pending && now - this.pending > 2000) this.lockFailed();
-    if (this.locked || this.refused || this.pending || now < this.retryAt) return;
+    if (this.pending && now - this.pending > 2000) this.lockFailed(); // the window never answered
+    if (this.free || this.locked || this.refused || this.pending || now < this.retryAt) return;
     if (navigator.userActivation && !navigator.userActivation.isActive) return;
     this.pending = now;
     this.request();
@@ -118,12 +131,14 @@ export class Input {
     this.pending = 0;
     if (this.locked) return;
     this.lastError = String(err);
-    if (this.everLocked) this.retryAt = performance.now() + 700;
+    if (this.everLocked) this.retryAt = performance.now() + 700; // worked before: only too early after Esc
     else this.refused = true;
   }
 
-  waiting() { return this.play && !this.locked; }
+  /** The match must stand still until the mouse is locked. */
+  waiting() { return this.play && !this.free && !this.locked; }
 
+  /** True while the player has to click to get the mouse back. */
   needsClick() {
     return this.waiting() && !this.pending && !(navigator.userActivation && navigator.userActivation.isActive);
   }
@@ -141,15 +156,11 @@ export class Input {
     return r;
   }
 
+  consumeClicks() { return this.clicks.splice(0); }
+
   consumeFire() {
     const f = this.fire;
     this.fire = false;
-    return f;
-  }
-
-  consumeFlip() {
-    const f = this.flip;
-    this.flip = false;
     return f;
   }
 }

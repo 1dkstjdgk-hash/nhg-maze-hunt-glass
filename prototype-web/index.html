@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NHG 프로토타입</title>
-<meta name="claude:search" content="2D 미로에서 내 앞 부채꼴 시야로 숨겨진 무기(권총, 칼, 산탄총, 투척 도끼)를 찾고, 먼저 주운 플레이어가 술래가 되는 순간 미로 벽이 무너지며 3D 1인칭으로 바뀌어 사냥이 시작되는 브라우저 게임 프로토타입. 도망자는 질주, 연막, 덫, 보호막, 포털로 버틴다. 봇 3명과 여러 라운드를 돌며 처치와 생존 점수를 겨룬다. 난이도와 소리를 고를 수 있다. 미로 틀은 원, 육각형, 마름모, 십자, 하트, 고리, 네모로 바뀐다. 흰 평면도 같은 미로가 숲속 유적, 버려진 공장, 밤의 시장으로 솟아오른다. 숨바꼭질, 술래잡기, 1인칭 슈팅, 미로 게임.">
+<title>봉쇄구역</title>
+<meta name="claude:search" content="지하 연구시설 봉쇄 구역을 배경으로 한 비대칭 잠입 탈출 게임 봉쇄구역. 탈출자는 도면을 5초간 숙지한 뒤 어두운 콘크리트 복도에서 손전등에 의지해 카드키를 회수하고 출구로 이탈하며, 술래는 통제실 감시 화면에서 차단문을 전환하고 괴물 두 마리를 보내 몰아넣는다. 코어로 괴물을 과부하시켜 역전할 수 있다. 예전 무기 사냥(NHG) 모드와 온라인 대전도 포함.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@300;400;600&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./escape.css">
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js" } }
 </script>
@@ -35,7 +36,7 @@
   <div id="bottom"><div class="panel" id="status" hidden></div></div>
 </div>
 <div id="muted" role="status" hidden>소리 꺼짐 · M 키로 켜기</div>
-<div id="overlay" class="show"><div class="card"><h1>NHG</h1><p class="lead">불러오는 중…</p></div></div>
+<div id="overlay" class="show escOverlay"><div class="card escLoadCard"><p class="escMonoTag">제4연구동 · 폐쇄됨</p><h1>봉쇄구역</h1><p class="lead">불러오는 중…</p></div></div>
 <script>
   // If the game files or three.js fail to load, say so instead of "loading" forever.
   addEventListener('error', function (e) {

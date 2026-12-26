@@ -7,6 +7,7 @@ import { SHAPES, shapeIcon } from './shapes.js';
 import { icon } from './icons.js';
 import { NAME_MAX, CODE_LEN, isCode } from './proto.js';
 import { SEATS } from './rules.js';
+import { ESC } from './escape/config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -134,26 +135,16 @@ export class Hud {
     this.root.classList.toggle('shielded', on);
   }
 
-  plane(ceil) {
-    if (this.cache.ceil === ceil) return;
-    this.cache.ceil = ceil;
-    this.root.classList.toggle('ceiling', ceil);
-  }
-
-  buildMinimap(gFloor, gCeil = null) {
-    const g = gFloor, S = 400, c = document.createElement('canvas');
+  buildMinimap(g) {
+    const S = 400, c = document.createElement('canvas');
     c.width = c.height = S;
     const x = c.getContext('2d'), k = S / g.w;
     x.fillStyle = '#fff';
     x.fillRect(0, 0, S, S);
     for (let ty = 0; ty < g.h; ty++) {
       for (let tx = 0; tx < g.w; tx++) {
-        const idx = ty * g.w + tx;
-        if (g.void[idx]) continue;
-        const outer = !g.inner[idx] && g.t[idx];
-        const fGlass = g.inner[idx] && g.t[idx];
-        const cGlass = gCeil && gCeil.inner[idx] && gCeil.t[idx];
-        x.fillStyle = outer ? '#1b1d22' : fGlass ? '#20bfd8' : cGlass ? '#f45ca8' : '#f6f4ee';
+        if (g.void[ty * g.w + tx]) continue; // outside the maze's shape
+        x.fillStyle = g.isWall(tx, ty) ? '#1b1d22' : '#f6f4ee';
         x.fillRect(Math.floor(tx * k), Math.floor(ty * k), Math.ceil(k) + 1, Math.ceil(k) + 1);
       }
     }
@@ -258,17 +249,107 @@ export class Hud {
     }
   }
 
-  menu({ resume, noLock, mode, shape, onMode, onShape, onChange, onPick, onNew, onResume, onOnline }) {
+  /** First screen: the lockdown escape mode ("봉쇄구역"). role = 'runner' or 'hunter'. */
+  escapeMenu({ role, best, onRole, onPick, onChange, onStart, onClassic }) {
+    // Restrained technical line drawings (no faces, no cartoon shapes).
+    const runnerLine = `<svg class="escRoleLine" viewBox="0 0 92 52" aria-hidden="true">
+      <line x1="6" y1="44" x2="86" y2="44" stroke="currentColor" stroke-opacity="0.28" stroke-width="1"/>
+      <polygon points="34,22 86,8 86,38 34,26" fill="currentColor" fill-opacity="0.11"/>
+      <line x1="34" y1="22" x2="86" y2="8" stroke="currentColor" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 3"/>
+      <line x1="34" y1="26" x2="86" y2="38" stroke="currentColor" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 3"/>
+      <circle cx="20" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M16 44 L17 29 L15 21 L25 21 L34 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"/>
+      <path d="M23 29 L25 44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/>
+      <rect x="31" y="22.5" width="4" height="3" fill="#e03c31"/>
+    </svg>`;
+
+    const hunterLine = `<svg class="escRoleLine" viewBox="0 0 92 52" aria-hidden="true">
+      <line x1="6" y1="44" x2="86" y2="44" stroke="currentColor" stroke-opacity="0.28" stroke-width="1"/>
+      <rect x="10" y="9" width="38" height="24" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M16 15 H42 M16 21 H34 M28 15 V27 M36 21 V27" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1"/>
+      <circle cx="39" cy="15" r="2" fill="#e03c31"/>
+      <rect x="54" y="13" width="28" height="20" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M59 23 H65 L68 18 L72 28 L75 23 H78" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.2"/>
+      <path d="M12 37 H80 L84 44 H8 Z" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <line x1="20" y1="40.5" x2="26" y2="40.5" stroke="currentColor" stroke-width="1.5"/>
+      <line x1="30" y1="40.5" x2="36" y2="40.5" stroke="#e03c31" stroke-width="1.5"/>
+      <line x1="40" y1="40.5" x2="46" y2="40.5" stroke="currentColor" stroke-width="1.5"/>
+    </svg>`;
+
+    const roleRow = (id, code, art, title, sub) => `<label class="escRoleRow">
+      <input type="radio" name="role" value="${id}"${id === role ? ' checked' : ''}>
+      <span class="escRoleBody">
+        <span class="escRoleInfo">
+          <span class="escRoleCode">${code}</span>
+          <b>${title}</b>
+          <em>${sub}</em>
+        </span>
+        ${art}
+      </span>
+    </label>`;
+
+    this.overlay(`<div class="sheet escMenu">
+      <div class="escMenuMeta">
+        <span class="escMonoTag">제4연구동 · 폐쇄됨</span>
+        <span class="escMenuRecord" id="record" hidden></span>
+      </div>
+      <header class="escMenuHead">
+        <h1>봉쇄구역</h1>
+        <div class="escRedRule" aria-hidden="true"></div>
+        <p class="escMenuLead">카드키를 회수해 봉쇄된 지하 구역을 탈출하라</p>
+      </header>
+
+      <div class="escRoleList" role="radiogroup" aria-label="역할 선택">
+        ${roleRow('runner', '1인칭', runnerLine, '탈출자', '5초 동안 지도를 외우고 탈출')}
+        ${roleRow('hunter', '지도 화면', hunterLine, '술래', '괴물 두 마리로 몰아넣고 돌진')}
+      </div>
+
+      <div class="escStartRow">
+        <button id="newBtn" class="go escStartBtn">시작</button>
+        <div class="escDiffWrap">${seg('diff', '난이도', Object.entries(DIFFS).map(([k, d]) => [k, d.name]), settings.diff)}</div>
+      </div>
+
+      <details class="escMenuFold">
+        <summary>게임 방법</summary>
+        <ol class="escHowList">
+          <li>카드키 ${ESC.KEYS_NEED}개를 모으면 출구가 열린다.</li>
+          <li>차단문은 예고 뒤에 바뀐다. 괴물에게 두 번 물리면 탈락한다.</li>
+          <li>코어를 주우면 ${ESC.POWER_T}초 동안 괴물을 잡을 수 있다.</li>
+          <li>이기면 장비를 하나 골라 다음 층으로 간다. 층마다 더 어려워진다.</li>
+        </ol>
+      </details>
+
+      <details class="escMenuFold"><summary>소리 · 감도</summary><div class="sliders">${SLIDERS()}</div></details>
+      <p class="escMenuFoot">키보드 · 마우스 필요 · <button id="classicBtn" class="link">예전 모드 (NHG 무기 사냥 · 온라인)</button></p>
+    </div>`, 'menu escMenuWrap');
+
+    const record = () => {
+      const b = best();
+      const el = $('record');
+      el.hidden = !b;
+      el.textContent = `최고 ${b}층`;
+    };
+    record();
+    for (const r of this.el.overlay.querySelectorAll('input[name=role]')) r.onchange = () => { onRole(r.value); record(); };
+    for (const r of this.el.overlay.querySelectorAll('input[name=diff]')) r.onchange = () => { settings.diff = r.value; saveSettings(); onPick(); record(); };
+    this.bindSliders(onChange);
+    $('newBtn').onclick = onStart;
+    $('classicBtn').onclick = onClassic;
+    $('newBtn').focus({ preventScroll: true });
+  }
+
+  menu({ resume, noLock, mode, shape, onMode, onShape, onChange, onPick, onNew, onResume, onOnline, onEscape }) {
     const total = resume ? resume.deck.length : 0;
     const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
     const blocked = `<p class="blocked" role="alert"><b>이 창에서는 시작할 수 없음</b>마우스를 게임에 고정하지 못하게 막는 창임. 크롬이나 엣지에서 ${local ? `<code>${location.origin}</code> 주소로 ` : '이 페이지를 '}열면 됨.</p>`;
     this.overlay(`<div class="sheet">
       <h1>NHG</h1>
-      <p class="lead">2D 미로에서 무기를 줍는 순간, 벽이 투명 유리로 변하며 천장에도 거꾸로 솟아오름! <b>Space / 우클릭</b>으로 천장을 뒤집고 유리를 박살 내며 초고속 사냥.</p>
+      <p class="lead">미로에서 무기를 먼저 찾으면 술래. 줍는 순간 벽이 무너지고 사냥이 시작됨.</p>
       <div class="btns">
         ${resume ? `<button id="resumeBtn" class="go">이어하기 · 라운드 ${resume.done + 1}/${total}</button>` : ''}
         <button id="newBtn" class="${resume ? 'ghost' : 'go'}">${resume ? '새 게임' : '게임 시작'}</button>
         ${onOnline ? '<button id="onlineBtn" class="ghost">친구와 온라인</button>' : ''}
+        ${onEscape ? '<button id="escapeBtn" class="ghost">새 모드: 봉쇄구역</button>' : ''}
       </div>
       ${noLock ? blocked : ''}
       ${weaponPicks(mode)}
@@ -277,14 +358,14 @@ export class Hud {
       ${segs(settings.diff, settings.rounds)}
       <details><summary>게임 방법</summary>
         <ol class="how">
-          <li><b>초고속 탐색</b> 1.5배속 질주! ${CFG.P1_HINT}초에 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
-          <li><b>천장 반전 + 유리 파쇄 터보</b> 바닥의 마젠타 네온 표시(위 유리벽) 밑에서 <kbd>Space</kbd>/<kbd>우클릭</kbd>으로 반전하면 유리를 깨며 <b>터보 가속 + 쿨감</b>(술래는 공격 쿨 초기화 + 탄약 보충)!</li>
-          <li><b>반전 충격파 & 천장 고속</b> 상대 위치로 덮쳐 착지하면 <b>충격파 스턴/둔화</b>(도망자는 반전 쿨 즉시 리셋!). 천장은 상시 <b>+12% 고속</b>.</li>
-          <li><b>사냥 & 점수</b> ${CFG.P2_TIME}초 사냥. 처치 ${CFG.SCORE_KILL}, 전멸 보너스 ${CFG.SCORE_ACE}, 생존 ${CFG.SCORE_SURVIVE}.</li>
+          <li><b>탐색</b> 내 앞 부채꼴 안에서만 무기가 보임. ${CFG.P1_HINT}초에 구역 힌트, ${CFG.P1_REVEAL}초에 위치 공개.</li>
+          <li><b>사냥</b> 술래는 ${CFG.P2_TIME}초 안에 최대한 처치. 나머지는 스킬을 주워 쓰며 버티기.</li>
+          <li><b>지도</b> 술래만 봄. 생존자 위치는 ${CFG.PING_EVERY}초마다 잠깐만 표시됨. 잡히면 다른 생존자를 관전.</li>
+          <li><b>점수</b> 처치 ${CFG.SCORE_KILL}, 전멸 보너스 ${CFG.SCORE_ACE}, 생존 ${CFG.SCORE_SURVIVE}.</li>
         </ol>
         <div class="skills">${Object.values(SKILLS).map((k) => `<div><i class="slot" style="--c:${k.css}">${icon(k.id)}</i><span><b>${k.name}</b>${k.desc}</span></div>`).join('')}
-          <div><i class="slot" style="--c:${OBJ.PORTAL_CSS}">${icon('portal')}</i><span><b>층간 포털</b>바닥↔천장 반대편으로 워프! 짧은 가속, 대신 위치 노출 (${OBJ.PORTAL_CD}초 쿨타임)</span></div></div>
-        <p class="keys"><kbd>WASD</kbd> 이동 <kbd>마우스</kbd> 시점 <kbd>좌클릭</kbd> 공격·스킬 <kbd>Space</kbd> <kbd>우클릭</kbd> 천장 반전 <kbd>Q</kbd> <kbd>E</kbd> 회전 <kbd>P</kbd> 일시정지 <kbd>M</kbd> 소리</p>
+          <div><i class="slot" style="--c:${OBJ.PORTAL_CSS}">${icon('portal')}</i><span><b>포털</b>반대편으로 이동. 대신 위치 노출, ${OBJ.PORTAL_SLOW_T}초 느려짐, ${OBJ.PORTAL_CD}초 닫힘</span></div></div>
+        <p class="keys"><kbd>WASD</kbd> 이동 <kbd>마우스</kbd> 시점 <kbd>클릭</kbd> <kbd>Space</kbd> 공격·스킬 <kbd>Q</kbd> <kbd>E</kbd> 회전 <kbd>P</kbd> 일시정지 <kbd>M</kbd> 소리</p>
       </details>
       <details><summary>소리와 마우스</summary><div class="sliders">${SLIDERS()}</div></details>
       <p class="muted">봇 3명과 겨룸. 키보드와 마우스 필요. 시작하면 커서가 사라지고 게임에 고정됨. <kbd>Esc</kbd>로 풀고 일시정지.</p>
@@ -299,6 +380,7 @@ export class Hud {
     this.bindSliders(onChange);
     $('newBtn').onclick = onNew;
     if (onOnline) $('onlineBtn').onclick = () => onOnline();
+    if (onEscape) $('escapeBtn').onclick = () => onEscape();
     if (resume) $('resumeBtn').onclick = onResume;
     ($('resumeBtn') || $('newBtn')).focus({ preventScroll: true });
   }
@@ -376,13 +458,13 @@ export class Hud {
 
   lobbyNote(text) { const el = $('lobbyNote'); if (el) el.textContent = text; }
 
-  pause({ round, online, onResume, onQuit, onChange }) {
+  pause({ round, online, note, onResume, onQuit, onChange }) {
     this.overlay(`<div class="card small">
       <h2>${online ? '메뉴' : '일시정지'}</h2>
       <p class="lead">${round}</p>
       <div class="sliders">${SLIDERS()}</div>
       <div class="btns"><button id="goBtn" class="go">계속하기</button><button id="quitBtn" class="ghost">${online ? '방 나가기' : '메뉴로'}</button></div>
-      <p class="muted">${online ? '온라인에서는 멈추지 않음. 나가면 봇이 대신하고, 같은 링크로 다시 들어올 수 있음.' : '메뉴로 나가면 끝난 라운드 점수는 남고, 이번 라운드는 처음부터.'}</p>
+      <p class="muted">${note ?? (online ? '온라인에서는 멈추지 않음. 나가면 봇이 대신하고, 같은 링크로 다시 들어올 수 있음.' : '메뉴로 나가면 끝난 라운드 점수는 남고, 이번 라운드는 처음부터.')}</p>
     </div>`);
     this.bindSliders(onChange);
     $('goBtn').onclick = onResume;

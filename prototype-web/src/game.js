@@ -1,6 +1,8 @@
-// One match on this computer's screen for NHG: Glass Flip — menu, input, upside-down camera, shatter/flip audio & HUD.
+// One match on this computer's screen: menu, input, camera, sound and HUD around the rules in rules.js.
+// Solo play against bots runs the rules right here; online.js reuses the screen half for online rooms.
 import { CFG } from './config.js';
 import { DIRS } from './maze.js';
+import { SHAPES } from './shapes.js';
 import { THEMES } from './themes.js';
 import { castRay, canSee, conePoints, hasLOS } from './vision.js';
 import { moveOnRails, turnToward, resolveCircle, angleDiff } from './movement.js';
@@ -16,23 +18,25 @@ const HALF = (CFG.VIEW_ANGLE * Math.PI) / 360;
 const tagName = (p) => `<b style="color:${p.css}">${p.name}</b>`;
 
 export class Game extends Rules {
+  /** onOnline: opens the screen for online rooms, if this page has a server for them. */
   constructor(world, hud, input, sfx, saved, onOnline = null) {
     super();
     Object.assign(this, { world, hud, input, sfx, onOnline });
-    this.human = this.players[0];
+    this.human = this.players[0]; // whoever sits at this screen
     this.human.human = true;
     this.human.name = '나';
     this.cone = new Float32Array(CONE_RAYS * 2);
-    this.mouse = [0, 0, false, false];
+    this.mouse = [0, 0, false];
     this.spec = null;
     this.paused = false;
     this.mode = settings.mode === 'mix' || WEAPONS[settings.mode] ? settings.mode : 'mix';
     world.createPlayers(this.players);
-    input.onLost = () => this.pause();
+    input.onLost = () => this.pause();  // Esc, or another window took over
     input.onKey = (code) => this.onKey(code);
     this.begin(saved);
   }
 
+  /** First screen: the menu. Online rooms start with the lobby instead. */
   begin(saved) {
     this.useSettings();
     this.setupRound();
@@ -62,12 +66,14 @@ export class Game extends Rules {
     this.hud.banner(muted ? '소리 끔' : '소리 켬', '', 800);
   }
 
+  /** Moving a volume slider also ends a mute: whoever does that wants to hear something. */
   volumeChanged(id) {
     if (id !== 'sens') this.sfx.toggle(false);
   }
 
   emit(type, d) { this[`on_${type}`]?.(d); }
 
+  /** Match progress kept across page reloads by the artifact viewer. */
   snapshot() {
     if (this.state === 'menu') return { match: this.resume || null };
     if (this.state === 'final' || this.done === 0) return { match: null };
@@ -93,11 +99,13 @@ export class Game extends Rules {
       shape: settings.shape,
       onShape: (id) => { settings.shape = this.shapeMode = id; saveSettings(); this.sfx.click(); this.setupRound(); this.world.camMode = 'menu'; },
       onOnline: this.onOnline,
+      onEscape: this.onEscape,
       onNew: () => this.startMatch(null),
       onResume: () => this.startMatch(this.resume),
     });
   }
 
+  /** Called from the start / play-again buttons, so the click can lock the mouse to the game. */
   startMatch(resume) {
     this.sfx.init();
     this.sfx.click();
@@ -116,7 +124,7 @@ export class Game extends Rules {
     this.resume = null;
     this.hud.hideOverlay();
     this.nextRound();
-    if (fromMenu) this.world.tweenTo(this.world.overheadState(), 1.3, 0, 0, 'overhead');
+    if (fromMenu) this.world.tweenTo(this.world.overheadState(), 1.5, 0, 0, 'overhead');
   }
 
   setupRound() {
@@ -138,12 +146,12 @@ export class Game extends Rules {
 
   showRound() {
     this.input.setLook(false);
-    this.input.setPlay(true);
+    this.input.setPlay(true); // the mouse stays locked until the final screen or a pause
     this.hud.show(true);
     this.hud.minimap(false);
     this.hud.crosshair(false);
     this.hud.clearFeed();
-    this.hud.banner(`라운드 ${this.round} · ${this.weapon.name}`, `${this.weapon.obj} 찾아라 · 3D에서 Space/우클릭으로 천장 반전!`, CFG.READY * 1000 + 500);
+    this.hud.banner(`라운드 ${this.round} · ${this.weapon.name}`, `${this.weapon.obj} 찾아라 · 내 앞 부채꼴 안에서만 보임`, CFG.READY * 1000 + 400);
   }
 
   frame(dt) {
@@ -151,7 +159,7 @@ export class Game extends Rules {
       this.world.render(0, this);
       return;
     }
-    if (this.input.waiting()) {
+    if (this.input.waiting()) { // never play with a loose cursor
       this.input.tryLock();
       if (this.input.refused) this.lockRefused();
       this.hud.lockHint(this.input.needsClick() ? '화면을 클릭하면 계속' : null);
@@ -169,39 +177,38 @@ export class Game extends Rules {
     this.updateHud();
   }
 
-  /** Mouse and turn keys — screen-natural orientation on BOTH floor (grav=1) and ceiling (grav=-1)! */
+  /** Mouse and turn keys. While watching someone else they steer the camera instead (see updateSpec). */
   readMouse(dt) {
-    this.mouse = [0, 0, false, false];
+    this.mouse = [0, 0, false];
     if (this.state !== 'phase2') return;
     const me = this.human, inp = this.input, [mx, my] = inp.consumeMouse();
-    this.mouse = [mx, my, inp.consumeFire(), inp.consumeFlip()];
+    this.mouse = [mx, my, inp.consumeFire()];
     if (!me.alive) return;
     const sens = CFG.MOUSE_SENS * settings.sens;
-    const g = me.grav || 1;
-    me.yaw -= mx * sens * g;
-    me.pitch = Math.max(-1.35, Math.min(1.35, me.pitch - my * sens * g));
+    me.yaw -= mx * sens;
+    me.pitch = Math.max(-1.35, Math.min(1.35, me.pitch - my * sens));
     const turn = (inp.key('ArrowLeft') || inp.key('KeyQ') ? 1 : 0) - (inp.key('ArrowRight') || inp.key('KeyE') ? 1 : 0);
-    me.yaw += turn * 2.6 * dt * g;
+    me.yaw += turn * 2.6 * dt;
     me.theta = thetaFromYaw(me.yaw);
   }
 
-  /** Wanted steps [forward, right] in world horizontal coords relative to theta (screen-natural on ceiling!). */
+  /** Wanted steps [forward, right] in 3D. */
   walkKeys() {
     const k = (...c) => (c.some((x) => this.input.key(x)) ? 1 : 0);
-    const g = this.human.grav || 1;
-    return [k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), (k('KeyD') - k('KeyA')) * g];
+    return [k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), k('KeyD') - k('KeyA')];
   }
 
+  /** The person at this screen moves and clicks. */
   drivePeople(dt) {
     const me = this.human;
     if (this.state === 'phase1') return this.walk1(me, this.input.p1Dir(), dt);
     if (!me.alive) return undefined;
-    if (this.mouse[3]) this.flip(me);
     this.walk2(me, ...this.walkKeys(), dt);
     if (this.mouse[2] && !this.act(me) && this.axe && this.axe.state !== 'hand') this.sfx.empty();
     return undefined;
   }
 
+  /** Everything on screen that follows the state of the round. */
   updateView(dt) {
     const st = this.state;
     if (st === 'ready') this.viewReady();
@@ -217,6 +224,7 @@ export class Game extends Rules {
     this.world.updateCone(me.x, me.y, this.cone, CFG.VIEW_RANGE);
   }
 
+  /** 3-2-1 before the search: time to find yourself on the map. */
   viewReady() {
     this.drawCone();
     this.countTo(Math.ceil(((CFG.READY - this.t) / CFG.READY) * 3));
@@ -240,6 +248,7 @@ export class Game extends Rules {
     return this.revealed || canSee(this.grid, me.x, me.y, me.theta, this.item.x + 0.5, this.item.y + 0.5, HALF, CFG.VIEW_RANGE);
   }
 
+  /** This window forbids locking the mouse: back to the menu, which says what to do. */
   lockRefused() {
     const m = this.snapshot().match;
     this.setupRound();
@@ -258,7 +267,7 @@ export class Game extends Rules {
       onResume: () => this.unpause(),
       onQuit: () => {
         this.sfx.pause(false);
-        const m = this.snapshot().match;
+        const m = this.snapshot().match; // finished rounds are kept, the current one starts over
         this.setupRound();
         this.showMenu(m);
       },
@@ -272,15 +281,15 @@ export class Game extends Rules {
     this.sfx.pause(false);
     this.hud.hideOverlay();
     this.input.consumeFire();
-    this.input.consumeFlip();
     this.input.setPlay(true);
     if (this.state === 'results') this.advance();
   }
 
+  /** Behind the menu the players stroll around the maze. */
   updateMenu(dt) {
     const g = this.grid;
     for (const p of this.players) {
-      moveOnRails(p, CFG.P1_SPEED * 0.5 * dt, g, (x, y) => {
+      moveOnRails(p, CFG.P1_SPEED * 0.55 * dt, g, (x, y) => {
         const key = y * g.w + x;
         if (p.wk !== key) {
           p.wk = key;
@@ -294,6 +303,7 @@ export class Game extends Rules {
     }
   }
 
+  /** Score, footsteps, heartbeat and the last-seconds ticking. */
   updateSound(dt) {
     const s = this.sfx, st = this.state, me = this.human, h = this.hunter;
     if (st === 'menu') return s.music('menu');
@@ -305,7 +315,7 @@ export class Game extends Rules {
         const d = p.lx === null || !p.alive ? 0 : Math.hypot(p.x - p.lx, p.y - p.ly) * CFG.TILE;
         p.lx = p.x;
         p.ly = p.y;
-        if (d > CFG.TILE) continue;
+        if (d > CFG.TILE) continue; // came out of a portal
         p.walked += d;
         if (p.walked < (st === 'phase1' ? 6.4 : 2.09)) continue;
         p.walked = 0;
@@ -331,21 +341,22 @@ export class Game extends Rules {
     return undefined;
   }
 
+  /** Distance to the closest opponent, for the music and the heartbeat. */
   nearest() {
     const me = this.human, others = me.role === 'hunter' ? this.runnersAlive() : [this.hunter];
     return Math.min(99, ...others.map((p) => Math.hypot(p.x - me.x, p.y - me.y)));
   }
 
-  /* ---------- events from rules ---------- */
+  /* ---------- what happened: called by the rules through emit() ---------- */
 
   on_hint(h) {
     this.world.showHint(h.x, h.y, h.r);
-    this.hud.banner('힌트', `${this.weapon.name} 위치는 파란 원 안`, 1400);
+    this.hud.banner('힌트', `${this.weapon.name} 위치는 파란 원 안`, 1600);
     this.sfx.ping();
   }
 
   on_reveal() {
-    this.hud.banner('위치 공개', `이제 모두가 ${this.weapon.name} 위치를 봄`, 1400);
+    this.hud.banner('위치 공개', `이제 모두가 ${this.weapon.name} 위치를 봄`, 1600);
     this.sfx.ping();
   }
 
@@ -356,11 +367,7 @@ export class Game extends Rules {
     this.sfx.pickup();
     this.sfx.boom();
     const me = p === this.human;
-    this.hud.banner(
-      me ? '당신이 술래!' : `${p.name} 술래!`,
-      me ? `${this.weapon.name} · 유리 돌파 + Space 천장 반전` : `${this.weapon.name} · ${this.weapon.runnerTip}`,
-      2600,
-    );
+    this.hud.banner(me ? '당신이 술래!' : `${p.name} 술래!`, me ? `${this.weapon.name} · ${this.weapon.pro}` : `${this.weapon.name} · ${this.weapon.runnerTip}`, 3000);
   }
 
   showCollapse(d) {
@@ -370,59 +377,20 @@ export class Game extends Rules {
     w.hideHint();
     w.setHunter(d.id, this.weapon.id);
     const list = d.list.map(([x, y]) => ({ x, y, d: Math.hypot(x + 0.5 - d.ix, y + 0.5 - d.iy) }));
-    w.startCollapse(list, d.ix, d.iy, this.gridFloor, d.theme, makeRng(d.ps ^ 0x51ed27), this.plan);
+    w.startCollapse(list, d.ix, d.iy, this.grid2, d.theme, makeRng(d.ps ^ 0x51ed27), this.plan);
   }
 
   on_hunt() {
     const me = this.human;
-    this.world.finishLift();
     this.world.updateSwoop(1);
     me.yaw = yawFromTheta(me.theta);
     me.pitch = 0;
     this.input.consumeFire();
-    this.input.consumeFlip();
     this.world.camMode = 'fps';
-    this.hud.buildMinimap(this.gridFloor, this.gridCeil);
-    this.hud.minimap(me.role === 'hunter');
+    this.hud.buildMinimap(this.grid);
+    this.hud.minimap(me.role === 'hunter'); // survivors have no map
     this.hud.crosshair(me.role === 'hunter');
-    this.input.setLook(true);
-  }
-
-  on_shatter(d) {
-    this.world.shatterWall(d.layer, d.x, d.y);
-    const at = this.loud(d.x + 0.5, d.y + 0.5);
-    this.sfx.shatter(at);
-    if (d.by === this.human.id || at.v > 0.55) this.world.shake(d.by === this.human.id ? 0.38 : 0.2);
-    if (this.gridFloor && this.gridCeil) this.hud.buildMinimap(this.gridFloor, this.gridCeil);
-  }
-
-  on_flip(d) {
-    const mine = d.id === this.human.id;
-    const at = mine ? undefined : this.loud(d.x, d.y);
-    this.sfx.flip(at, d.grav === -1);
-    const y = d.grav === -1 ? CFG.ROOM_H - 1.2 : 1.2;
-    const col = d.grav === -1 ? 0xff45a3 : 0x26d9f5;
-    this.world.burst(d.x * CFG.TILE, y, d.y * CFG.TILE, 14, col, 6);
-    if (d.stomp) {
-      this.sfx.stomp(at, true);
-      this.world.shockRing(d.x, d.grav, d.y, 0xffd000, CFG.FLIP_STOMP_R * CFG.TILE);
-      if (mine) {
-        this.world.shake(0.55);
-        this.hud.big('충격파!', 'kill');
-        this.hud.feed(this.human.role === 'runner' ? '술래 스턴 + 반전 쿨 초기화!' : '도망자 급강하 둔화!');
-      } else if (this.human.alive && this.human.grav === d.grav && Math.hypot(this.human.x - d.x, this.human.y - d.y) <= CFG.FLIP_STOMP_R) {
-        this.world.shake(0.75);
-        this.hud.feed(`${tagName(this.players[d.id])} 반전 충격파에 맞음!`);
-      }
-    } else if (d.broke) {
-      this.sfx.stomp(at, false);
-      this.world.shockRing(d.x, d.grav, d.y, col, 6.5);
-      if (mine) {
-        this.world.shake(0.42);
-        this.hud.big('파쇄 터보!', 'kill');
-        this.hud.feed(d.ammoRefill ? '유리 관통 반전! 가속 + 쿨감 + 탄약 +1' : '유리 관통 반전! 터보 가속 + 쿨감');
-      }
-    }
+    this.input.setLook(true); // the view follows the mouse right away, no click needed
   }
 
   on_ping() {
@@ -442,14 +410,13 @@ export class Game extends Rules {
   on_portal(d) {
     const p = this.players[d.id], me = this.human;
     if (me.role === 'hunter') this.sfx.ping();
-    this.hud.feed(p === me ? '층간 포털! 위치 노출 · 짧은 가속' : `${tagName(p)} 포털 이동${me.role === 'hunter' ? ' · 지도에 표시' : ''}`);
+    this.hud.feed(p === me ? '포털 사용 · 위치 노출, 잠시 느려짐' : `${tagName(p)} 포털 사용${me.role === 'hunter' ? ' · 지도에 표시' : ''}`);
     if (p === me) {
       me.theta = d.th;
       me.yaw = yawFromTheta(d.th);
     }
     this.sfx.portal(this.loud(d.x, d.y));
-    const y = d.grav === -1 ? CFG.ROOM_H - 1.2 : 1.2;
-    this.world.burst(d.x * CFG.TILE, y, d.y * CFG.TILE, 24, d.grav === -1 ? 0xff45a3 : OBJ.PORTAL_COLOR, 5.5);
+    this.world.burst(d.x * CFG.TILE, 1.2, d.y * CFG.TILE, 24, OBJ.PORTAL_COLOR, 5);
   }
 
   on_skill(d) { this.sfx.skill(d.ear ? this.ear(d.ear) : this.loud(d.x, d.y), d.kind); }
@@ -467,8 +434,7 @@ export class Game extends Rules {
   showShot(d) {
     if (d.id === this.human.id) return this.world.humanShot(d.ends);
     const p = this.players[d.id], m = 0.5 / CFG.TILE;
-    const fh = p.grav === -1 ? CFG.ROOM_H - 1.1 : 1.1;
-    return this.world.shotLogic({ x: p.x + Math.cos(p.theta) * m, y: p.y + Math.sin(p.theta) * m, h: fh }, d.ends, 0xe4002b);
+    return this.world.shotLogic({ x: p.x + Math.cos(p.theta) * m, y: p.y + Math.sin(p.theta) * m, h: 1.1 }, d.ends, 0xe4002b);
   }
 
   on_swing(d) {
@@ -481,14 +447,13 @@ export class Game extends Rules {
 
   on_block(d) {
     this.hud.feed(`${tagName(this.players[d.id])} ${icon('shield')} 막음`);
-    const y = d.grav === -1 ? CFG.ROOM_H - 1.2 : 1.2;
-    this.world.burst(d.x * CFG.TILE, y, d.y * CFG.TILE, 30, SKILLS.shield.color, 6);
+    this.world.burst(d.x * CFG.TILE, 1.2, d.y * CFG.TILE, 30, SKILLS.shield.color, 6);
     this.sfx.block(this.loud(d.x, d.y));
   }
 
   on_kill(d) {
     const killer = this.players[d.k], victim = this.players[d.v], me = this.human;
-    this.world.killPlayer(victim.id, d.grav ?? victim.grav);
+    this.world.killPlayer(victim.id);
     this.hud.feed(`${tagName(killer)} ${icon(this.weapon.id)} ${tagName(victim)}`);
     this.sfx.death(this.loud(d.x, d.y));
     if (killer === me) {
@@ -503,7 +468,7 @@ export class Game extends Rules {
       this.hud.crosshair(false);
       if (!this.startSpec()) {
         this.input.setLook(false);
-        this.world.tweenTo(this.world.overheadState(), 1.2, 1, 0, 'overhead');
+        this.world.tweenTo(this.world.overheadState(), 1.4, 1, 0, 'overhead');
       }
     }
   }
@@ -514,7 +479,7 @@ export class Game extends Rules {
     this.spec = null;
     this.input.setLook(false);
     this.hud.crosshair(false);
-    if (this.world.camMode === 'fps' || this.world.camMode === 'spec') this.world.tweenTo(this.world.overheadState(), 1.1, 1, 0, 'overhead');
+    if (this.world.camMode === 'fps' || this.world.camMode === 'spec') this.world.tweenTo(this.world.overheadState(), 1.2, 1, 0, 'overhead');
     const reason = { ace: '전멸', ammo: '탄약 소진', time: '시간 종료' }[d.reason] || '';
     const good = h === me ? me.kills > 0 : me.alive;
     this.hud.results({
@@ -539,7 +504,7 @@ export class Game extends Rules {
     else this.sfx.lose();
   }
 
-  /* ---------- spectating ---------- */
+  /* ---------- watching a survivor after being caught ---------- */
 
   startSpec() {
     const me = this.human, near = this.runnersAlive().sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
@@ -562,15 +527,16 @@ export class Game extends Rules {
     this.sfx.click();
   }
 
+  /** Third-person camera behind the watched survivor. The mouse turns it; left alone it swings back behind. */
   updateSpec(dt, mx, my, fire) {
     const s = this.spec, sens = CFG.MOUSE_SENS * settings.sens, T = CFG.TILE;
     s.t += dt;
     if (fire && s.t > 0.8) this.specStep(1);
-    if (!s.p.alive) {
+    if (!s.p.alive) { // caught: stay a moment, then go to the next survivor
       s.gone += dt;
       if (s.gone > 1.2 && this.runnersAlive().length) this.specStep(1);
     }
-    const p = s.p, g = this.layerGrid(p.grav);
+    const p = s.p;
     s.idle = mx || my ? 0 : s.idle + dt;
     s.yaw -= mx * sens;
     s.pitch = Math.max(-1, Math.min(0.25, s.pitch - my * sens));
@@ -579,47 +545,46 @@ export class Game extends Rules {
       s.yaw += angleDiff(s.yaw, yawFromTheta(p.theta)) * k;
       s.pitch += (-0.2 - s.pitch) * k;
     }
+    // Pull in when a wall is behind, and rise a little so the player stays in view.
     const th = thetaFromYaw(s.yaw), far = 4.4 * Math.cos(s.pitch), bx = -Math.cos(th), by = -Math.sin(th);
-    const room = Math.max(0.35, castRay(g, p.x, p.y, bx, by, far / T + 0.1) * T - 0.4), want = Math.min(far, room);
+    const room = Math.max(0.35, castRay(this.grid, p.x, p.y, bx, by, far / T + 0.1) * T - 0.4), want = Math.min(far, room);
     s.d = want < s.d ? want : s.d + (want - s.d) * Math.min(1, dt * 5);
     const at = { x: p.x + (bx * s.d) / T, y: p.y + (by * s.d) / T };
-    resolveCircle(at, g, 0.25 / T);
-    const baseY = p.grav === -1 ? CFG.ROOM_H - 1.5 : 1.5;
-    const dy = (p.grav === -1 ? -1 : 1) * (-Math.sin(s.pitch) * 3.8 + (far - s.d) * 0.25);
-    const h = Math.max(0.4, Math.min(CFG.ROOM_H - 0.4, baseY + dy));
-    s.cam = { x: at.x * T, y: h, z: at.y * T, pitch: -Math.atan2(h - baseY, Math.max(0.3, s.d)), yaw: s.yaw, roll: 0 };
+    resolveCircle(at, this.grid, 0.25 / T);
+    const h = Math.max(0.4, 1.5 - Math.sin(s.pitch) * 4.4 + (far - s.d) * 0.3);
+    s.cam = { x: at.x * T, y: h, z: at.y * T, pitch: -Math.atan2(h - 1.5, Math.max(0.3, s.d)), yaw: s.yaw };
   }
 
   /* ---------- sound positions ---------- */
 
+  /** How the player hears a sound made at (x, y): volume, left/right, and whether a wall dulls it. */
   loud(x, y) {
-    const s = this.spec;
-    const me = s ? { x: s.p.x, y: s.p.y, theta: thetaFromYaw(s.yaw), grav: s.p.grav } : this.human;
+    const s = this.spec; // while watching someone, hear what they hear
+    const me = s ? { x: s.p.x, y: s.p.y, theta: thetaFromYaw(s.yaw) } : this.human;
     const dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy);
     const fps = this.state === 'phase2' && (s || this.human.alive);
     if (d < 0.05) return { v: 1, pan: 0, muffle: false };
-    const muffle = fps && !hasLOS(this.layerGrid(me.grav), me.x, me.y, x, y);
-    const panSign = me.grav === -1 ? -1 : 1;
+    const muffle = fps && !hasLOS(this.grid, me.x, me.y, x, y);
     return {
-      v: Math.max(0.05, 1 - d / 18) ** 1.4 * (muffle ? 0.78 : 1),
-      pan: fps ? Math.sin(Math.atan2(dy, dx) - me.theta) * Math.min(1, d) * 0.85 * panSign : Math.max(-0.8, Math.min(0.8, dx / 15)),
+      v: Math.max(0.05, 1 - d / 18) ** 1.4 * (muffle ? 0.75 : 1),
+      pan: fps ? Math.sin(Math.atan2(dy, dx) - me.theta) * Math.min(1, d) * 0.85 : Math.max(-0.8, Math.min(0.8, dx / 15)),
       muffle,
     };
   }
 
   loudOf(id) { const p = this.players[id]; return this.loud(p.x, p.y); }
 
+  /** A sound whose source is out of sight: only a volume and a rough direction are known. */
   ear({ v, a, m }) {
     const th = this.spec ? thetaFromYaw(this.spec.yaw) : this.human.theta;
-    const panSign = !this.spec && this.human.grav === -1 ? -1 : 1;
-    return { v, pan: Math.sin(a - th) * 0.85 * panSign, muffle: !!m };
+    return { v, pan: Math.sin(a - th) * 0.85, muffle: !!m };
   }
 
   /* ---------- results ---------- */
 
   viewResults() {
     this.hud.countdown(Math.max(0, Math.ceil(CFG.RESULTS_TIME - this.t)));
-    const go = this.input.consumeFire() || this.input.consumeFlip();
+    const go = this.input.consumeFire(); // the mouse stays locked, so any click (or Space) goes on
     if (this.t >= CFG.RESULTS_TIME || (go && this.t > 0.8)) this.advance();
   }
 
@@ -634,7 +599,7 @@ export class Game extends Rules {
 
   finish() {
     this.state = 'final';
-    this.input.setPlay(false);
+    this.input.setPlay(false); // buttons again: give the cursor back
     const rank = [...this.players].sort((a, b) => b.score - a.score);
     this.hud.final(rank, this.stats, this.rounds, () => this.startMatch(null), () => {
       this.done = 0;
@@ -648,32 +613,17 @@ export class Game extends Rules {
 
   /* ---------- HUD ---------- */
 
+  /** Bottom panel: icon, name, one line of help. */
   slot(id, color, name, text, extra = '') {
     return `<div class="slot" style="--c:${color}">${icon(id)}</div><div class="what"><b>${name}</b>${extra}<span>${text}</span></div>`;
   }
 
-  flipSlot(p) {
-    const ceil = p.grav === -1;
-    const opp = this.layerGrid(-p.grav);
-    const tx = Math.floor(p.x), ty = Math.floor(p.y);
-    const overGlass = opp && tx >= 0 && ty >= 0 && tx < opp.w && ty < opp.h && opp.inner[ty * opp.w + tx] && opp.t[ty * opp.w + tx];
-    const color = overGlass && p.flipCD <= 0 ? '#ffb000' : ceil ? '#ff45a3' : '#08b4d8';
-    const plane = p.smashT > 0 ? '파쇄 터보!' : ceil ? '천장 +12% 고속' : '바닥 (시안)';
-    const cd = p.flipCD > 0
-      ? `<em>${p.flipCD.toFixed(1)}초 후 반전</em>`
-      : overGlass
-        ? '<em>유리 관통 가능! Space → 터보</em>'
-        : 'Space / 우클릭 · 반전';
-    return `<div class="vs">${this.slot('flip', color, plane, cd)}</div>`;
-  }
-
   skillSlot(p) {
-    if (p.stunT > 0) return this.slot('flip', '#e4002b', '충격파 둔화', `<em>${p.stunT.toFixed(1)}초 느려짐</em>`);
     const s = p.shieldT > 0 ? SKILLS.shield : p.dashT > 0 ? SKILLS.dash : null;
     if (s) return this.slot(s.id, s.css, s.name, `${(p.shieldT || p.dashT).toFixed(1)}초 남음`);
-    if (p.boostT > 0) return this.slot('portal', OBJ.PORTAL_CSS, '포털 가속', `${p.boostT.toFixed(1)}초 가속!`);
+    if (p.dazeT > 0) return this.slot('portal', OBJ.PORTAL_CSS, '포털 후유증', `<em>${p.dazeT.toFixed(1)}초 동안 느려짐</em>`);
     if (p.skill) return this.slot(p.skill, SKILLS[p.skill].css, SKILLS[p.skill].name, `클릭 · ${SKILLS[p.skill].desc}`);
-    return '<div class="slot none"></div><div class="what"><b>스킬 없음</b><span>구슬 먹기</span></div>';
+    return '<div class="slot none"></div><div class="what"><b>스킬 없음</b><span>빛나는 구슬을 먹기</span></div>';
   }
 
   updateHud() {
@@ -691,7 +641,7 @@ export class Game extends Rules {
       timer = this.t < CFG.P1_HINT ? `힌트 ${Math.ceil(CFG.P1_HINT - this.t)}`
         : this.t < CFG.P1_REVEAL ? `공개 ${Math.ceil(CFG.P1_REVEAL - this.t)}` : '공개됨';
     } else if (st === 'transition') {
-      phase = '유리 반전';
+      phase = '전환';
       timer = '3D';
     } else if (st === 'phase2') {
       frac = Math.max(0, 1 - this.t / CFG.P2_TIME);
@@ -716,11 +666,11 @@ export class Game extends Rules {
         else if (axeOut) text = '<em>도끼를 주워라!</em> 빨간 빛기둥';
         else if (st === 'phase2' && this.t < CFG.HUNTER_FREEZE) text = `<em>출발 ${(CFG.HUNTER_FREEZE - this.t).toFixed(1)}</em>`;
         else if (wp.kind === 'melee' && this.slowT > 0) text = '자세 회복 중';
-        else if (wp.ammo) text = `${this.ammo}발 남음 · 유리 돌파 가능`;
-        status = `${this.slot(wp.id, '#e4002b', wp.name, text, ammo)}${this.flipSlot(me)}`;
+        else if (wp.ammo) text = `${this.ammo}발 남음`;
+        status = this.slot(wp.id, '#e4002b', wp.name, text, ammo);
       } else if (me.alive) {
         const tip = axeOut ? '<em>도끼 던짐, 지금 도망!</em>' : wp.ammo ? `${this.ammo}발 · ${wp.runnerTip}` : wp.runnerTip;
-        status = `${this.skillSlot(me)}${this.flipSlot(me)}<div class="vs">${this.slot(wp.id, '#e4002b', `술래 ${this.hunter.name}`, tip)}</div>`;
+        status = `${this.skillSlot(me)}<div class="vs">${this.slot(wp.id, '#e4002b', `술래 ${this.hunter.name}`, tip)}</div>`;
       } else if (this.spec) {
         const p = this.spec.p, n = this.runnersAlive().length;
         const text = !p.alive ? '잡힘' : n > 1 ? `클릭 또는 A·D로 다른 생존자 · ${n}명 생존` : '마지막 생존자';
@@ -730,11 +680,12 @@ export class Game extends Rules {
     h.status(status);
 
     let hint = null;
-    if (st === 'phase2' && me.alive && this.t < 4) {
-      hint = '바닥 네온 사각형(반대층 유리) 아래서 Space → 유리 파쇄 터보 + 쿨감! · 천장은 +12% 고속';
+    if (st === 'phase2' && me.alive && this.t < 3) {
+      hint = me.role === 'hunter' ? wp.kind === 'melee' ? '마우스로 조준 · 붙어서 클릭' : wp.kind === 'throw' ? '클릭으로 던지기 · 도망 방향 앞을 겨냥' : '마우스로 조준 · 클릭 사격' : '마우스로 시점 이동 · 구슬을 먹고 클릭하면 스킬 사용';
     }
     h.lockHint(hint);
 
+    // Range is hard to judge in first person: the crosshair turns red when this weapon would hit now.
     let hot = false;
     if (st === 'phase2' && me.role === 'hunter' && me.alive && this.canAttack()) {
       if (wp.kind === 'melee') hot = !!this.meleeTarget(me);
@@ -745,16 +696,15 @@ export class Game extends Rules {
     let exposed = 0;
     if (st === 'phase2' && me.alive && me.role === 'runner' && !this.hunter.hidden) {
       const k = this.hunter;
-      exposed = Math.hypot(k.x - me.x, k.y - me.y) <= this.threatRange() && this.sees(k.x, k.y, me.x, me.y, k.grav, me.grav) ? 1 : 0;
+      exposed = Math.hypot(k.x - me.x, k.y - me.y) <= this.threatRange() && this.sees(k.x, k.y, me.x, me.y) ? 1 : 0;
     }
     h.vignette(exposed);
+    // Where the danger is, once the hunter is close or has a clear line to you.
     const hu = this.hunter, dh = hu && !hu.hidden ? Math.hypot(hu.x - me.x, hu.y - me.y) : 99;
-    const warn = st === 'phase2' && me.alive && me.role === 'runner' && (exposed || dh < 4.5);
-    const ang = angleDiff(me.theta, Math.atan2(hu.y - me.y, hu.x - me.x)) * (me.grav || 1);
-    h.danger(warn ? ang : null, dh * CFG.TILE);
+    const warn = st === 'phase2' && me.alive && me.role === 'runner' && (exposed || dh < 4);
+    h.danger(warn ? angleDiff(me.theta, Math.atan2(hu.y - me.y, hu.x - me.x)) : null, dh * CFG.TILE);
     h.shield(st === 'phase2' && me.alive && me.shieldT > 0);
-    h.plane(st === 'phase2' && me.alive && me.grav === -1);
-    if (this.gridFloor && me.role === 'hunter' && (st === 'phase2' || st === 'results')) h.drawMinimap(this);
+    if (this.grid2 && me.role === 'hunter' && (st === 'phase2' || st === 'results')) h.drawMinimap(this);
   }
 
   cornerText() { return `시드 ${this.seed}`; }

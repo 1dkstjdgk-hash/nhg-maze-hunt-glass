@@ -105,8 +105,6 @@ html, body {
 .ammo u { width: 8px; height: 17px; border-radius: 4px 4px 2px 2px; background: var(--red); }
 .ammo u.x { background: rgba(22, 24, 28, 0.18); }
 #hud.shielded { box-shadow: inset 0 0 0 6px #12b5e5, inset 0 0 90px rgba(18, 181, 229, 0.5); }
-#hud.ceiling { box-shadow: inset 0 0 0 4px rgba(255, 69, 163, 0.65), inset 0 0 60px rgba(255, 69, 163, 0.22); }
-#hud.ceiling.shielded { box-shadow: inset 0 0 0 6px #12b5e5, inset 0 0 90px rgba(18, 181, 229, 0.5); }
 
 /* Overlay screens */
 #overlay {
@@ -147,6 +145,11 @@ html, body {
 .pick input:focus-visible + span, .seg input:focus-visible + span { outline: 3px solid var(--red); outline-offset: 2px; }
 .picks.shapes { grid-template-columns: repeat(8, minmax(0, 1fr)); margin-bottom: 16px; }
 .shapes .ic { width: 28px; height: 28px; }
+.picks.roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.roles b { font-size: 18px; }
+.record { margin: -8px 0 16px; font-weight: 700; color: var(--muted); }
+.record b { font: 22px/1 var(--title); color: var(--red); }
+button.link { min-height: 0; padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; }
 .label { margin: 0 0 5px; font-size: 14px; font-weight: 700; color: var(--muted); }
 .blocked { margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; background: var(--red); color: #fff; font-size: 15px; line-height: 1.5; }
 .blocked b { display: block; font-size: 17px; }

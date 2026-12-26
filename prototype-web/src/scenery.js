@@ -207,7 +207,67 @@ const night = () => ({
     },
   ],
 });
-const KITS = { ruins, factory, night };
+/* An underground research site: concrete, steel, cables, screens that still run. */
+const IRON = '#3f474d', IRON2 = '#2a3036', PALE = '#8b9498', WARN = '#b98a1e', COLD = '#dff3ff', ALARM = '#ff3b2a', SCREEN = '#5fd6e8';
+const pipeRun = (y, r, col) => [cyl(r, T, col, 0, y, r + 0.06, 0, 0, PI / 2, r, 14), ...[-1.6, 0, 1.6].flatMap((x) => [cyl(r + 0.035, 0.07, IRON2, x, y, r + 0.06, 0, 0, PI / 2, r + 0.035, 14), box(0.06, r * 2 + 0.16, 0.05, IRON2, x, y, 0.03)])];
+const bolts = (w, h, y, z) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => cyl(0.022, 0.03, PALE, a * w, y + b * h, z, PI / 2, 0, 0, 0.022, 6));
+const site = () => ({
+  ceil: [ // hung under the roof, only shown while the camera is inside
+    { w: 3, lit: [box(T, 0.06, T, '#23292e', 0, H + 0.03, 0), ...[-1.5, 0, 1.5].map((x) => box(0.16, 0.2, T, IRON2, x, H - 0.1, 0)), box(T, 0.14, 0.2, IRON2, 0, H - 0.07, -1.9)] },
+    { w: 3, lit: [box(T, 0.06, T, '#23292e', 0, H + 0.03, 0), cyl(0.15, T, IRON, -0.9, H - 0.24, 0, PI / 2), cyl(0.08, T, '#6b3a2c', -0.52, H - 0.2, 0, PI / 2), box(0.6, 0.08, T, IRON2, 0.85, H - 0.24, 0), ...many(4, (i) => cyl(0.03, T, ['#14181b', '#4a2320', '#14181b', '#1f3a40'][i], 0.66 + i * 0.12, H - 0.18, 0, PI / 2)), box(T, 0.16, 0.14, IRON2, 0, H - 0.08, 0)] },
+    { // strip lamp
+      w: 2, light: ['#cfe9f5', 3], lit: [box(T, 0.06, T, '#23292e', 0, H + 0.03, 0), box(0.5, 0.12, 2.2, IRON, 0, H - 0.08, 0), ...[-1.5, 1.5].map((x) => box(0.16, 0.2, T, IRON2, x, H - 0.1, 0))], glow: [box(0.1, 0.05, 2, COLD, -0.12, H - 0.16, 0), box(0.1, 0.05, 2, COLD, 0.12, H - 0.16, 0)],
+    },
+  ],
+  strip: [{ glow: [box(T, 0.035, 0.03, '#ffffff', 0, 1.46, 0.02)] }],
+  face: [
+    { w: 4, lit: [...pipeRun(2.75, 0.11, '#59626a'), ...pipeRun(3.05, 0.07, '#6b3a2c')] },
+    { w: 3, lit: [...pipeRun(0.28, 0.12, IRON), cyl(0.09, 3.2, IRON, 1.3, 1.7, 0.18, 0, 0, 0, 0.09, 12), ring(0.17, 0.025, '#8c2a20', 1.3, 1.7, 0.34), cyl(0.025, 0.16, IRON2, 1.3, 1.7, 0.27, PI / 2)] },
+    { // ventilation grille
+      w: 2, lit: [box(1.5, 0.9, 0.08, IRON, 0, 2.55, 0.04), box(1.34, 0.74, 0.02, '#07090b', 0, 2.55, 0.085), ...many(7, (i) => box(1.34, 0.045, 0.06, '#59626a', 0, 2.24 + i * 0.105, 0.1, 0.6)), ...bolts(0.7, 0.4, 2.55, 0.09)],
+    },
+    { // observation window
+      w: 2, light: ['#3fb4c8', 2.2], lit: [box(2.3, 1.2, 0.14, IRON, 0, 2.1, 0.07), box(2.04, 0.94, 0.02, '#0a1a20', 0, 2.1, 0.145), box(0.05, 0.94, 0.05, IRON, -0.34, 2.1, 0.15), box(0.05, 0.94, 0.05, IRON, 0.34, 2.1, 0.15), box(0.36, 0.42, 0.02, '#050809', 0.62, 1.86, 0.16), part(new CircleGeometry(0.12, 14), '#050809', 0.62, 2.18, 0.16), ...bolts(1.08, 0.52, 2.1, 0.14)],
+      glow: [box(2, 0.02, 0.02, SCREEN, 0, 2.54, 0.16), box(0.5, 0.3, 0.01, '#123d47', -0.68, 2.2, 0.157), ...many(4, (i) => box(0.12 + noise(i) * 0.24, 0.018, 0.012, SCREEN, -0.78, 2.1 + i * 0.06, 0.163))],
+    },
+    { // terminal
+      w: 2, light: ['#3fb4c8', 1.9], lit: [box(0.8, 1.1, 0.2, IRON2, 0, 1.85, 0.1), box(0.7, 0.1, 0.3, IRON, 0, 1.36, 0.2, 0.5), ...many(10, (i) => box(0.045, 0.02, 0.045, PALE, -0.24 + (i % 5) * 0.12, 1.42 - Math.floor(i / 5) * 0.04, 0.24 + Math.floor(i / 5) * 0.08, 0.5)), cyl(0.03, 1.2, '#14181b', 0.28, 2.95, 0.06), cyl(0.03, 1.2, '#14181b', 0.18, 2.95, 0.06)],
+      glow: [box(0.62, 0.52, 0.01, '#0f333c', 0, 1.98, 0.205), ...many(6, (i) => box(0.14 + noise(i + 2) * 0.32, 0.022, 0.012, SCREEN, -0.24 + (0.14 + noise(i + 2) * 0.32) / 2, 1.8 + i * 0.07, 0.212)), box(0.05, 0.05, 0.02, ALARM, 0.3, 1.52, 0.2)],
+    },
+    { // alarm lamp
+      w: 2, light: [ALARM, 3], lit: [box(0.34, 0.34, 0.1, IRON2, 0, 2.7, 0.05), cyl(0.1, 0.04, PALE, 0, 2.7, 0.12, PI / 2), ...[0, PI / 2].map((a) => ring(0.13, 0.012, IRON, 0, 2.7, 0.16, 0, a))], glow: [part(new SphereGeometry(0.095, 12, 8), ALARM, 0, 2.7, 0.17)],
+    },
+    { // claw marks torn through the plaster
+      w: 2, lit: many(4, (i) => box(0.045, 1.05 + noise(i) * 0.5, 0.012, '#0b0d0f', -0.42 + i * 0.24, 1.95 + noise(i + 4) * 0.22, 0.006, 0, 0, 0.42 + noise(i + 2) * 0.12)).concat(many(5, (i) => rock(0.05 + noise(i) * 0.05, '#6f7679', -0.7 + i * 0.32, 0.04, 0.16 + noise(i + 3) * 0.2, i))) },
+    { // broken panel with loose cables
+      w: 2, lit: [box(1.1, 1.3, 0.05, '#07090b', 0, 1.9, 0.025), box(1.2, 0.07, 0.09, IRON, 0, 2.56, 0.05), box(1.2, 0.07, 0.09, IRON, 0, 1.24, 0.05), box(1.1, 1.24, 0.04, '#1d2327', 0.6, 1.78, 0.2, 0, 0.42, 0.06), box(0.94, 1.08, 0.05, '#272e33', 0.6, 1.78, 0.2, 0, 0.42, 0.06), box(0.5, 0.07, 0.06, WARN, 0.6, 2.1, 0.2, 0, 0.42, 0.06), ...many(6, (i) => cyl(0.02, 0.7 + noise(i) * 0.5, ['#14181b', '#6b2a22', '#1f4a52'][i % 3], -0.4 + i * 0.13, 1.95 - noise(i) * 0.2, 0.1, noise(i) * 0.4, 0, noise(i + 3) * 0.7 - 0.35, 0.02, 5))] },
+  ],
+  corner: [ // weights and sizes: CORNERS in props.js
+    { lit: [cyl(0.31, 0.95, '#38424a', 0, 0.48, 0, 0, 0, 0, 0.31, 18), ...[0.03, 0.33, 0.63, 0.93].map((h) => cyl(0.325, 0.045, IRON2, 0, h, 0, 0, 0, 0, 0.325, 18)), box(0.3, 0.18, 0.02, WARN, 0, 0.5, 0.31)] },
+    { lit: [box(0.86, 0.62, 0.7, '#454e50', 0, 0.31, 0, 0, 0.1), ...[-0.36, 0.36].map((x) => box(0.08, 0.66, 0.74, IRON2, x, 0.32, 0, 0, 0.1)), box(0.6, 0.4, 0.5, '#3a4244', 0.05, 0.83, 0, 0, -0.25), box(0.2, 0.05, 0.52, PALE, 0.05, 0.86, 0, 0, -0.25)] },
+    { // server cabinet
+      lit: [box(0.72, 1.95, 0.6, '#1c2226', 0, 0.98, 0), box(0.62, 1.8, 0.02, '#0c1013', 0, 0.98, 0.305), ...many(8, (i) => box(0.56, 0.015, 0.02, '#39434a', 0, 0.24 + i * 0.215, 0.32))],
+      glow: many(12, (i) => box(0.03, 0.018, 0.01, [SCREEN, '#62d684', ALARM][Math.floor(noise(i + 6) * 2.4)], -0.22 + (i % 3) * 0.07, 0.34 + Math.floor(i / 3) * 0.43, 0.322)),
+    },
+    { lit: [-0.17, 0.17].flatMap((x, i) => [cyl(0.145, 1.25, ['#5b3230', '#3d5057'][i], x, 0.66, i * 0.1, 0, 0, 0, 0.145, 14), ball(0.145, ['#5b3230', '#3d5057'][i], x, 1.28, i * 0.1), cyl(0.045, 0.16, PALE, x, 1.45, i * 0.1)]).concat([box(0.72, 0.05, 0.06, IRON, 0, 0.95, 0.19)]) }, // gas bottles
+  ],
+  top: [{ w: 1, lit: [box(1.6, 0.5, 1.2, '#151b20', 0, 0.25, 0), box(0.5, 0.3, 3.4, '#10161a', 1.2, 0.15, 0)] }],
+  ground: [
+    { w: 3, lit: [box(1.2, 0.012, 1.2, '#0a0d0f', 0, 0.008, 0), ...many(9, (i) => box(0.05, 0.02, 1.16, '#4b545a', -0.52 + i * 0.13, 0.014, 0)), box(1.28, 0.02, 0.05, IRON, 0, 0.012, 0.62), box(1.28, 0.02, 0.05, IRON, 0, 0.012, -0.62)] },
+    { w: 3, lit: many(6, (i) => box(0.21, 0.004, 0.3, ['#8f9799', '#7d8588'][i % 2], (noise(i) - 0.5) * 2.2, 0.012 + i * 0.001, (noise(i + 4) - 0.5) * 2.2, 0, i * 1.3)) }, // papers
+    { w: 2, lit: [...many(5, (i) => cyl(0.022, 0.75, '#101417', -1.2 + i * 0.6, 0.024, Math.sin(i * 1.9) * 0.16, 0, Math.cos(i * 1.9) * 0.4, PI / 2, 0.022, 6)), ...many(4, (i) => rock(0.05 + noise(i) * 0.06, '#5d6468', (noise(i + 2) - 0.5) * 1.6, 0.03, (noise(i + 8) - 0.5) * 1.6, i))] },
+  ],
+  arch: [
+    { // bulkhead frame
+      w: 1, light: [ALARM, 2.4], lit: [-1, 1].flatMap((s) => [box(0.36, H, 0.7, IRON, s * 1.84, H / 2, 0), box(0.12, H, 0.84, IRON2, s * 1.72, H / 2, 0), ...many(5, (i) => cyl(0.03, 0.05, PALE, s * 1.64, 0.4 + i * 0.68, 0.36, PI / 2, 0, 0, 0.03, 6))]).concat([box(T, 0.42, 0.7, IRON, 0, H - 0.2, 0), box(T, 0.1, 0.84, IRON2, 0, H - 0.42, 0), ...[-1, 1].map((s) => box(0.7, 0.12, 0.6, IRON2, s * 1.4, H - 0.62, 0, 0, 0, s * -0.7))]),
+      glow: [box(0.7, 0.05, 0.03, ALARM, 0, H - 0.24, 0.36), box(0.7, 0.05, 0.03, ALARM, 0, H - 0.24, -0.36)],
+    },
+    { // cables torn from the ceiling
+      w: 1, lit: many(7, (i) => cyl(0.024, 0.5 + noise(i) * 0.75, ['#101417', '#5b2620', '#15323a'][i % 3], -1.3 + i * 0.42, H - 0.25 - noise(i) * 0.38, (noise(i + 5) - 0.5) * 0.7, noise(i + 1) * 0.4 - 0.2, 0, noise(i + 2) * 0.5 - 0.25, 0.024, 6)).concat([box(T, 0.14, 0.9, IRON2, 0, H - 0.07, 0)]),
+    },
+  ],
+});
+const KITS = { ruins, factory, night, site };
 
 /* ---------- landmarks: one per side of the map, about 40 m tall, seen over the walls ---------- */
 
@@ -231,6 +291,8 @@ const LANDMARKS = {
     [cone(5, 42, b, 0, 21, 0, 0, 0, 0, 4), ring(5, 0.5, NEON[2], 0, 14, 0, PI / 2), ring(3.4, 0.5, NEON[2], 0, 24, 0, PI / 2), ball(1.4, '#ff4a4a', 0, 42.5, 0), cyl(4, 2.5, a, 0, 30, 0)], // broadcast tower
   ],
 };
+
+LANDMARKS.site = () => []; // under ground
 
 /* ---------- surfaces ---------- */
 
@@ -275,6 +337,63 @@ function courses(c, W, y0, y1, rows, per, joint, gap, shade) {
 const pick = (a) => a[Math.floor(R() * a.length)];
 
 const SURFACE = {
+  site: {
+    scale: 2,
+    wall(c, W, H2) { // cast concrete above, bolted steel plates below
+      const g = c.createLinearGradient(0, 0, 0, 262);
+      g.addColorStop(0, '#767d7f'); g.addColorStop(0.5, '#a0a6a6'); g.addColorStop(1, '#8b9192');
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H2);
+      speckle(c, W, 262, 14000, ['rgba(20,24,26,0.08)', 'rgba(225,232,232,0.07)', 'rgba(20,24,26,0.12)'], 0.7);
+      for (let i = 0; i < 16; i++) blob(c, R() * W, R() * 260, 30 + R() * 70, i % 3 ? 'rgba(18,22,24,0.2)' : 'rgba(190,196,192,0.1)');
+      for (let i = 0; i < 20; i++) { // water and rust running down
+        const x = R() * W, l = 50 + R() * 190, q = c.createLinearGradient(0, 0, 0, l), col = i % 4 ? '14,18,20' : '94,52,30';
+        q.addColorStop(0, `rgba(${col},0.42)`); q.addColorStop(1, `rgba(${col},0)`);
+        c.fillStyle = q; c.fillRect(x, 0, 2 + R() * 13, l);
+      }
+      c.fillStyle = 'rgba(12,15,17,0.7)';
+      for (const x of [0, W / 2]) c.fillRect(x, 0, 2.5, 262);
+      c.fillRect(0, 128, W, 2);
+      c.fillStyle = 'rgba(215,222,222,0.16)';
+      for (const x of [2.5, W / 2 + 2.5]) c.fillRect(x, 0, 1.2, 262);
+      for (const x of [58, 198, 314, 454]) for (const y of [58, 200]) { c.fillStyle = 'rgba(8,10,11,0.75)'; c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); }
+      c.strokeStyle = 'rgba(10,13,15,0.5)'; c.lineWidth = 0.8;
+      for (let i = 0; i < 4; i++) { let x = R() * W, y = R() * 160; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 9; k++) c.lineTo((x += R() * 22 - 11), (y += R() * 20)); c.stroke(); }
+      const y0 = 262, ph = H2 - y0, pw = W / 4; // steel plates
+      c.fillStyle = '#0c0f11';
+      c.fillRect(0, y0, W, ph);
+      for (let i = 0; i < 4; i++) {
+        const x = i * pw, k = c.createLinearGradient(0, y0, 0, H2), v = R() * 10;
+        k.addColorStop(0, `rgb(${98 + v},${108 + v},${113 + v})`); k.addColorStop(1, `rgb(${62 + v},${70 + v},${75 + v})`);
+        c.fillStyle = k; c.fillRect(x + 2, y0 + 8, pw - 4, ph - 30);
+        c.fillStyle = 'rgba(200,215,220,0.28)'; c.fillRect(x + 2, y0 + 8, pw - 4, 1.5);
+        c.fillStyle = 'rgba(0,0,0,0.4)'; c.fillRect(x + 2, H2 - 25, pw - 4, 3);
+        for (const [a, b] of [[12, 20], [pw - 12, 20], [12, ph - 36], [pw - 12, ph - 36]]) { c.fillStyle = '#14181a'; c.beginPath(); c.arc(x + a, y0 + b, 4, 0, 7); c.fill(); c.fillStyle = '#7f8a8f'; c.beginPath(); c.arc(x + a, y0 + b - 0.8, 2.8, 0, 7); c.fill(); }
+        c.strokeStyle = 'rgba(175,190,196,0.2)';
+        for (let n = 0; n < 9; n++) { const a = x + 8 + R() * (pw - 30), b = y0 + 16 + R() * (ph - 60); c.lineWidth = 0.6 + R(); c.beginPath(); c.moveTo(a, b); c.lineTo(a + R() * 26, b + R() * 14 - 7); c.stroke(); }
+        blob(c, x + R() * pw, H2 - 40, 40, 'rgba(92,50,28,0.3)');
+      }
+      c.fillStyle = '#1a1f22'; c.fillRect(0, y0, W, 8);
+      c.fillStyle = '#0a0d0f'; c.fillRect(0, H2 - 20, W, 20);
+    },
+    floor(c, S) { // worn slabs, grime, standing water (dark = wet, see World.setStyle)
+      c.fillStyle = '#54595b';
+      c.fillRect(0, 0, S, S);
+      speckle(c, S, S, 16000, ['rgba(16,20,22,0.09)', 'rgba(215,224,226,0.07)', 'rgba(16,20,22,0.13)'], 0.7);
+      for (let i = 0; i < 16; i++) blob(c, 90 + R() * (S - 180), 90 + R() * (S - 180), 50 + R() * 40, i % 3 ? 'rgba(16,19,21,0.2)' : 'rgba(170,178,178,0.12)');
+      c.fillStyle = '#121618';
+      for (const p of [0, S / 2]) { c.fillRect(p, 0, 3, S); c.fillRect(0, p, S, 3); }
+      c.fillStyle = 'rgba(205,215,218,0.14)';
+      for (const p of [3, S / 2 + 3]) { c.fillRect(p, 0, 1.2, S); c.fillRect(0, p, S, 1.2); }
+      for (let i = 0; i < 40; i++) { // scuffs along the way people walked
+        const x = R() * S, y = R() * S, a = R() < 0.5 ? 0 : 1.57, l = 20 + R() * 70;
+        c.strokeStyle = i % 2 ? 'rgba(12,15,17,0.22)' : 'rgba(210,220,222,0.13)'; c.lineWidth = 0.6 + R() * 1.6;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
+      }
+      c.strokeStyle = 'rgba(8,10,12,0.55)'; c.lineWidth = 1;
+      for (let i = 0; i < 4; i++) { let x = 60 + R() * 390, y = 60 + R() * 390; c.beginPath(); c.moveTo(x, y); for (let j = 0; j < 8; j++) c.lineTo((x += R() * 40 - 20), (y += R() * 34 - 10)); c.stroke(); }
+    },
+  },
   ruins: {
     wall(c, W, H2) {
       courses(c, W, 0, H2, 6, 4, '#7d7252', 6, () => pick(['#cdbd94', '#c2b287', '#d6c8a2', '#b9a97f', '#c8b88c']));
@@ -369,7 +488,9 @@ const texCache = {};
 /** Wall and floor textures of a theme, painted once on first use. */
 export function themeTextures(id) {
   if (!texCache[id]) {
-    const [w, wc] = canvas(512, 460), [f, fc] = canvas(512, 512);
+    const k = SURFACE[id].scale || 1, [w, wc] = canvas(512 * k, 460 * k), [f, fc] = canvas(512 * k, 512 * k);
+    wc.scale(k, k);
+    fc.scale(k, k);
     SURFACE[id].wall(wc, 512, 460);
     SURFACE[id].floor(fc, 512);
     texCache[id] = { wall: texture(w), floor: texture(f) };
@@ -405,11 +526,12 @@ export function tintSky(sky, th) {
   }
   sky.userData.disc.material.color.set(th.disc[0]);
   sky.userData.disc.scale.setScalar(th.disc[1]);
-  sky.userData.stars.visible = th === THEMES.night;
+  sky.userData.stars.visible = !!th.stars;
 }
 
 /* ---------- placing ---------- */
 
+const ROUND = new Set(['ruins']); // round hills on the horizon instead of blocks
 const weighted = (list, rng) => {
   let r = rng.next() * list.reduce((s, p) => s + p.w, 0);
   for (const p of list) if ((r -= p.w) <= 0) return p;
@@ -421,12 +543,15 @@ export class Scenery {
     this.group = new THREE.Group();
     this.group.visible = false;
     this.lit = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.hard = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.35 });
     this.glow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.far = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
     const [cv, c] = canvas(64, 64);
     blob(c, 32, 32, 32, 'rgba(255,255,255,0.95)');
     this.pool = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0.42, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
     this.poolGeo = new THREE.PlaneGeometry(2, 2);
+    this.tint = new THREE.Color();
+    this.ceiling = []; // hidden while the camera is above it
     this.built = {}; // theme -> props with merged geometry
   }
 
@@ -439,7 +564,7 @@ export class Scenery {
     const th = THEMES[id], a = new THREE.Color(th.far).lerp(new THREE.Color(th.dusk), 0.32), b = a.clone().multiplyScalar(0.8);
     out.landmarks = LANDMARKS[id](a, b).map((p) => merge(p, true));
     const hill = new THREE.Color(th.far).lerp(new THREE.Color(th.dusk), 0.62);
-    out.hill = merge(id === 'ruins' ? [part(new SphereGeometry(1, 14, 8), hill)] : [box(1, 2, 1, hill)], true);
+    out.hill = merge(ROUND.has(id) ? [part(new SphereGeometry(1, 14, 8), hill)] : [box(1, 2, 1, hill)], true);
     return (this.built[id] = out);
   }
 
@@ -460,7 +585,8 @@ export class Scenery {
   /** plan: the arches and corner props chosen by planProps (props.js); the rest is decoration placed here. */
   build(id, g, rng, reach, plan) {
     this.clear();
-    const kit = this.kit(id), put = new Map(), pools = [];
+    const kit = this.kit(id), put = new Map(), pools = [], washes = [], sector = [], th = THEMES[id];
+    this.ceiling = [];
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     const place = (p, x, y, z, yaw, s = 1) => {
       if (!put.has(p)) put.set(p, []);
@@ -487,11 +613,22 @@ export class Scenery {
           if (!g.void[y * g.w + x] && rng.next() < 0.3) place(weighted(kit.top, rng), cx, H, cz, (rng.int(4) * PI) / 2);
           continue;
         }
+        if (kit.ceil) {
+          const p = weighted(kit.ceil, rng), ns = !g.isWall(x, y - 1) || !g.isWall(x, y + 1);
+          place(p, cx, 0, cz, ns ? 0 : PI / 2);
+          light(p, cx, cz);
+        }
+        if (kit.strip) for (const [dx, dy] of DIR4) { // a line of light in the colour of the sector
+          if (!g.isWall(x + dx, y + dy)) continue;
+          place(kit.strip[0], cx + (dx * T) / 2, 0, cz + (dy * T) / 2, Math.atan2(-dx, -dy));
+          sector.push(th.zones[(x + 0.5 >= g.w / 2 ? 1 : 0) + (y + 0.5 >= g.h / 2 ? 2 : 0)]);
+        }
         if (!arched.has(y * g.w + x)) for (const [dx, dy] of DIR4) { // on the walls
           if (!g.isWall(x + dx, y + dy) || rng.next() > 0.5) continue;
           const p = weighted(kit.face, rng);
           place(p, cx + (dx * T) / 2, 0, cz + (dy * T) / 2, Math.atan2(-dx, -dy));
           light(p, cx + dx * (T / 2 - 0.9), cz + dy * (T / 2 - 0.9));
+          if (kit.ceil && p.light) washes.push([cx + dx * (T / 2 - 0.035), cz + dy * (T / 2 - 0.035), Math.atan2(-dx, -dy), p.light[0]]);
         }
         if (rng.next() < 0.5) place(weighted(kit.ground, rng), cx + (rng.next() - 0.5) * 1.6, 0, cz + (rng.next() - 0.5) * 1.6, id === 'ruins' ? rng.next() * 6 : (rng.int(4) * PI) / 2);
       }
@@ -501,20 +638,26 @@ export class Scenery {
       const m = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((v, i) => m.setMatrixAt(i, v));
       m.castShadow = shadow;
-      m.receiveShadow = mat === this.lit;
+      m.receiveShadow = mat !== this.glow;
       m.computeBoundingSphere();
       this.group.add(m);
       return m;
     };
-    const flat = new Set([...kit.face, ...kit.ground]);
+    const flat = new Set([...kit.face, ...kit.ground, ...(kit.ceil || []), ...(kit.strip || [])]), roof = new Set(kit.ceil), solid = kit.ceil ? this.hard : this.lit;
     for (const [p, list] of put) {
-      if (p.lit) add(p.lit, this.lit, list, !flat.has(p));
-      if (p.glow) add(p.glow, this.glow, list, false);
+      const made = [p.lit && add(p.lit, solid, list, !flat.has(p)), p.glow && add(p.glow, this.glow, list, false)].filter(Boolean);
+      if (roof.has(p)) this.ceiling.push(...made);
+      if (kit.strip?.[0] === p) sector.forEach((v, i) => made[0].setColorAt(i, this.tint.set(v)));
     }
     if (pools.length) {
       const lie = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -PI / 2), c = new THREE.Color();
       const m = add(this.poolGeo, this.pool, pools.map(([x, z, r], i) => new THREE.Matrix4().compose(new THREE.Vector3(x, 0.03 + (i % 5) * 0.002, z), lie, new THREE.Vector3(r, r, r))), false);
       pools.forEach((p, i) => m.setColorAt(i, c.set(p[3])));
+    }
+    if (washes.length) { // and up the wall behind each lamp
+      const c = new THREE.Color();
+      const m = add(this.poolGeo, this.pool, washes.map(([x, z, yaw]) => new THREE.Matrix4().compose(new THREE.Vector3(x, 1.95, z), q.setFromAxisAngle(up, yaw), new THREE.Vector3(1.7, 1.4, 1))), false);
+      washes.forEach((w, i) => m.setColorAt(i, c.set(w[3])));
     }
 
     // Outside: one landmark per side and a low skyline all round.
@@ -527,9 +670,10 @@ export class Scenery {
     });
     const ringOf = [];
     for (let i = 0; i < 44; i++) {
-      const a = (i / 44) * PI * 2, d = far + 26 + rng.next() * 12, s = 8 + rng.next() * 9, h = id === 'ruins' ? 7 + rng.next() * 8 : 5 + rng.next() * 9;
-      ringOf.push(new THREE.Matrix4().compose(new THREE.Vector3(mid + Math.sin(a) * d, 0, mid + Math.cos(a) * d), q.setFromAxisAngle(up, a), new THREE.Vector3(id === 'ruins' ? s * 1.7 : s, h, s)));
+      const a = (i / 44) * PI * 2, d = far + 26 + rng.next() * 12, s = 8 + rng.next() * 9, h = ROUND.has(id) ? 7 + rng.next() * 8 : 5 + rng.next() * 9;
+      if (kit.ceil) break;
+      ringOf.push(new THREE.Matrix4().compose(new THREE.Vector3(mid + Math.sin(a) * d, 0, mid + Math.cos(a) * d), q.setFromAxisAngle(up, a), new THREE.Vector3(ROUND.has(id) ? s * 1.7 : s, h, s)));
     }
-    add(kit.hill, this.far, ringOf, false);
+    if (ringOf.length) add(kit.hill, this.far, ringOf, false);
   }
 }

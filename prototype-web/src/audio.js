@@ -24,6 +24,7 @@ export class Sfx {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.site = false; // the score of the escape mode
     this.mode = '';
     this.level = 0;
     this.step16 = 0;
@@ -152,6 +153,7 @@ export class Sfx {
   }
 
   noise(o, dur, vol, type, f0, f1 = f0, delay = 0, attack = 0.002, q = 0.8) {
+    if (dur === undefined) return this.sonar(o);
     if (!o) return;
     const t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource();
     const f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
@@ -270,34 +272,6 @@ export class Sfx {
     this.noise(o, 0.5, 0.3, 'bandpass', 400, 5000, 0, 0.1, 3);
   }
 
-  /** Crisp glass wall shatter: bright crack + crystalline shards tinkling. */
-  shatter(at) {
-    const o = this.out(at, 0.65);
-    this.noise(o, 0.08, 1.0, 'highpass', 3200, 1600);
-    this.noise(o, 0.22, 0.75, 'bandpass', 5800, 2600, 0.01, 0.002, 1.4);
-    this.tone(o, 'sine', 260, 75, 0.12, 0.55); // glass frame thump
-    for (let i = 0; i < 6; i++) {
-      const f = rnd(2100, 5600);
-      this.tone(o, 'triangle', f, f * rnd(0.85, 0.96), rnd(0.06, 0.18), rnd(0.14, 0.28), i * 0.022 + rnd(0, 0.02));
-    }
-  }
-
-  /** Fast anti-gravity flip whoosh (floor <-> ceiling). */
-  flip(at, toCeil = true) {
-    const o = this.out(at, 0.45);
-    this.tone(o, 'sine', toCeil ? 170 : 520, toCeil ? 540 : 150, 0.2, 0.65);
-    this.tone(o, 'triangle', toCeil ? 340 : 780, toCeil ? 880 : 280, 0.16, 0.25, 0.02);
-    this.noise(o, 0.2, 0.55, 'bandpass', toCeil ? 500 : 2600, toCeil ? 2800 : 450, 0, 0.02, 1.6);
-  }
-
-  /** Punchy shockwave boom when landing a Flip-Smash or Flip-Stomp! */
-  stomp(at, heavy = false) {
-    const o = this.out(at, 0.6);
-    this.tone(o, 'sine', heavy ? 160 : 240, 38, heavy ? 0.34 : 0.22, heavy ? 1.0 : 0.75);
-    this.tone(o, 'triangle', heavy ? 660 : 880, heavy ? 1320 : 1480, 0.16, 0.35, 0.02);
-    this.noise(o, 0.18, 0.6, 'bandpass', 1200, 420, 0, 0.005, 1.2);
-  }
-
   heart(v) {
     const o = this.out({ v, pan: 0, muffle: false }, 0);
     this.tone(o, 'sine', 62, 42, 0.13, 0.95, 0, 0.012);
@@ -329,6 +303,181 @@ export class Sfx {
   count(go) { const o = this.out(HERE, 0.4); const f = go ? 1174 : 587; this.tone(o, 'triangle', f, f, go ? 0.5 : 0.16, 0.45); this.tone(o, 'square', f, f, go ? 0.3 : 0.08, 0.06); }
   click() { const o = this.out(HERE, 0.1); this.tone(o, 'triangle', 620, 880, 0.06, 0.3); }
 
+  /* ---------- escape mode: steel, concrete, relays and something breathing ---------- */
+
+  /** A creature's step: weight first, then claws on concrete. */
+  claw(at) {
+    const o = this.out(at, 0.45);
+    this.tone(o, 'sine', rnd(74, 86), 36, 0.17, 0.85);
+    this.noise(o, 0.09, 0.4, 'lowpass', rnd(520, 760), 180);
+    for (const d of [0.03, 0.055]) this.noise(o, 0.02, 0.22, 'bandpass', rnd(2600, 3800), 1900, d, 0.001, 5);
+  }
+
+  /** Something wakes up in the ducts. */
+  growl(at) {
+    const o = this.out(at, 0.8);
+    this.tone(o, 'sawtooth', 74, 41, 1.0, 0.3, 0, 0.18);
+    this.tone(o, 'sawtooth', 79, 43, 0.95, 0.26, 0.02, 0.2);
+    this.noise(o, 1.0, 0.5, 'bandpass', 260, 120, 0, 0.2, 1.6);
+    this.noise(o, 0.05, 0.6, 'bandpass', 1300, 700, 0, 0.002, 3);
+  }
+
+  bite(at) {
+    const o = this.out(at, 0.4);
+    this.noise(o, 0.07, 1, 'bandpass', 1500, 500, 0, 0.001, 1.4);
+    this.noise(o, 0.2, 0.7, 'lowpass', 900, 160, 0.03);
+    this.tone(o, 'sine', 150, 38, 0.24, 1);
+    this.tone(o, 'sawtooth', 130, 58, 0.3, 0.28, 0.02);
+  }
+
+  /** 0.6s rising creature roar before a lunge. */
+  roar(at) {
+    const o = this.out(at, 0.65);
+    this.tone(o, 'sine', 52, 96, 0.58, 0.65, 0, 0.09);
+    this.tone(o, 'sawtooth', 68, 195, 0.58, 0.3, 0, 0.08);
+    this.tone(o, 'sawtooth', 73, 208, 0.56, 0.24, 0.02, 0.08);
+    this.noise(o, 0.58, 0.45, 'bandpass', 240, 1500, 0, 0.1, 1.4);
+  }
+
+  /** ~1s heavy sprint along a corridor during a charge. */
+  charge(at) {
+    const o = this.out(at, 0.55);
+    this.noise(o, 0.95, 0.42, 'bandpass', 380, 1750, 0, 0.05, 1.1);
+    this.tone(o, 'sawtooth', 92, 62, 0.92, 0.18, 0, 0.04);
+    for (const d of [0.03, 0.19, 0.35, 0.51, 0.67, 0.83]) {
+      this.tone(o, 'sine', rnd(88, 102), 38, 0.13, 0.75, d, 0.004);
+      this.noise(o, 0.045, 0.32, 'bandpass', rnd(2100, 3100), 1200, d + 0.015, 0.002, 3);
+    }
+  }
+
+  /** Missed lunge slamming into concrete and steel. */
+  crash(at) {
+    const o = this.out(at, 0.75);
+    this.tone(o, 'sine', 118, 26, 0.42, 1.1);
+    this.noise(o, 0.06, 0.95, 'highpass', 2200, 900);
+    this.noise(o, 0.36, 0.85, 'lowpass', 3200, 210, 0.01);
+    this.noise(o, 0.12, 0.4, 'bandpass', 1400, 480, 0.1, 0.003, 2);
+  }
+
+  /** Subtle sonar blip for a runner sound detected on the map (also reached via noise(at)). */
+  sonar(at) {
+    const o = this.out(at, 0.25);
+    this.tone(o, 'sine', 980, 955, 0.14, 0.13, 0, 0.004);
+    this.tone(o, 'sine', 1960, 1920, 0.055, 0.045, 0.01, 0.003);
+  }
+
+  /** Relay click for dispatching unit 1 (lower) or unit 2 (higher). */
+  order(n) {
+    const o = this.out(HERE, 0.15);
+    const f = n === 2 ? 780 : 520;
+    this.noise(o, 0.018, 0.35, 'bandpass', n === 2 ? 3200 : 2100, 1600, 0, 0.001, 4);
+    this.tone(o, 'triangle', f, f * 1.24, 0.065, 0.26, 0.008);
+  }
+
+  /** Short alert when a unit lines up a charge lane. */
+  ready() {
+    const o = this.out(HERE, 0.22);
+    this.tone(o, 'triangle', 660, 660, 0.055, 0.22, 0);
+    this.tone(o, 'triangle', 1100, 1100, 0.12, 0.26, 0.06);
+  }
+
+  /** A blast door on its rails. */
+  rumble(at) {
+    const o = this.out(at, 0.65);
+    this.noise(o, 0.06, 0.5, 'bandpass', 900, 500, 0, 0.002, 3);
+    this.tone(o, 'sawtooth', 52, 38, 0.7, 0.3, 0.03, 0.05);
+    this.noise(o, 0.7, 0.55, 'lowpass', 420, 130, 0.02, 0.04);
+    this.tone(o, 'sine', 70, 30, 0.35, 0.95, 0.66);
+    this.noise(o, 0.12, 0.6, 'lowpass', 1500, 300, 0.66);
+  }
+
+  /** Card reader: relay, two short tones. */
+  key() {
+    const o = this.out(HERE, 0.3);
+    this.noise(o, 0.025, 0.5, 'bandpass', 2600, 1700, 0, 0.001, 4);
+    this.tone(o, 'sine', 1480, 1480, 0.07, 0.3, 0.05);
+    this.tone(o, 'sine', 1976, 1976, 0.14, 0.3, 0.15);
+  }
+
+  /** The airlock: bolts, pressure, two notes of a klaxon. */
+  unlock() {
+    const o = this.out(HERE, 0.7);
+    for (const d of [0, 0.16]) { this.tone(o, 'sine', 95, 34, 0.22, 0.9, d); this.noise(o, 0.05, 0.7, 'bandpass', 1700, 700, d, 0.001, 2); }
+    this.noise(o, 1.1, 0.4, 'highpass', 5200, 2400, 0.3, 0.06);
+    for (const [f, d] of [[311, 0.35], [233, 0.8]]) { this.tone(o, 'square', f, f, 0.36, 0.1, d, 0.02); this.tone(o, 'triangle', f, f, 0.4, 0.3, d, 0.02); }
+  }
+
+  /** The core discharges. */
+  power() {
+    const o = this.out(HERE, 0.6);
+    this.tone(o, 'sawtooth', 48, 210, 0.55, 0.3, 0, 0.05);
+    this.tone(o, 'sine', 60, 28, 0.9, 1, 0.5);
+    this.noise(o, 0.5, 0.35, 'bandpass', 600, 6200, 0, 0.1, 2.5);
+    for (let i = 0; i < 7; i++) this.noise(o, 0.025, 0.5, 'highpass', rnd(3000, 6000), 2500, 0.45 + i * rnd(0.05, 0.09), 0.001);
+  }
+
+  eaten(at) {
+    const o = this.out(at, 0.65);
+    this.tone(o, 'sawtooth', 210, 46, 0.6, 0.38, 0, 0.02);
+    this.tone(o, 'sawtooth', 223, 49, 0.55, 0.3, 0.01, 0.02);
+    this.noise(o, 0.4, 0.6, 'bandpass', 1500, 300, 0, 0.004, 1.2);
+    this.tone(o, 'sine', 80, 30, 0.35, 0.8, 0.4);
+  }
+
+  /** Air rushing out of the lock. */
+  escaped() {
+    const o = this.out(HERE, 0.7);
+    this.noise(o, 1.3, 0.5, 'bandpass', 3800, 700, 0, 0.08, 0.7);
+    for (const m of [45, 52, 57]) this.tone(o, 'triangle', hz(m), hz(m), 1.5, 0.3, 0.12, 0.2);
+  }
+
+  /** The lift goes one floor down. */
+  floor() {
+    const o = this.out(HERE, 0.6);
+    this.noise(o, 0.06, 0.6, 'bandpass', 1100, 600, 0, 0.001, 3);
+    this.tone(o, 'sawtooth', 62, 44, 1.2, 0.2, 0.05, 0.12);
+    this.noise(o, 1.2, 0.35, 'lowpass', 380, 160, 0.05, 0.12);
+    this.tone(o, 'sine', 988, 988, 0.6, 0.16, 1.0);
+  }
+
+  /** Equipment picked up. */
+  gear() {
+    const o = this.out(HERE, 0.25);
+    this.noise(o, 0.04, 0.6, 'bandpass', 2200, 1300, 0, 0.001, 3);
+    this.noise(o, 0.05, 0.5, 'bandpass', 1300, 2400, 0.09, 0.001, 3);
+    this.tone(o, 'triangle', 330, 440, 0.12, 0.3, 0.09);
+  }
+
+  /** Results: a low chord that settles, or one that does not. */
+  verdict(win) {
+    const o = this.out(HERE, 0.8);
+    this.tone(o, 'sine', 64, 32, 0.9, 1);
+    for (const m of win ? [45, 52, 57, 61] : [43, 44, 50]) this.tone(o, 'triangle', hz(m), hz(m) * (win ? 1 : 0.94), 2, 0.3, 0.05, 0.12);
+    if (!win) this.noise(o, 1.4, 0.25, 'bandpass', 2400, 300, 0, 0.02, 0.8);
+  }
+
+  /** Score of the escape mode: ventilation, a pulse, and strings a half-step apart when something is close. */
+  playSite(mode, i, at, len) {
+    const o = this.musicBus, s = i % 16, L = this.level, calm = mode === 'menu' || mode === 'rest';
+    if (s === 0) {
+      const dur = len * 18;
+      for (const [f, d] of [[36.7, 0], [55, 6], [73.4, -6]]) this.filtered('sawtooth', f, dur, 0.13, at, 210, dur * 0.35, d);
+      this.noise(o, dur, 0.05, 'bandpass', 240, 190, at, dur * 0.4, 0.8);
+      if (L > 0.3 && !calm) for (const m of [62, 63]) this.filtered('sawtooth', hz(m), dur, 0.05 * L, at, 900, dur * 0.4);
+    }
+    if (i % 32 === (calm ? 11 : 27)) { // far away, steel on steel
+      const f = rnd(180, 420);
+      for (const [k, v] of [[1, 0.11], [2.76, 0.06], [5.4, 0.03]]) this.tone(o, 'sine', f * k, f * k * 0.995, 1.6 / k ** 0.5, v, at);
+    }
+    if (calm) return;
+    const every = mode === 'search' || L < 0.35 ? 8 : 4;
+    if (s % every === 0) this.tone(o, 'sine', 66, 34, 0.24, 0.6, at, 0.004);
+    if (s % every === 2) this.tone(o, 'sine', 58, 33, 0.18, 0.3, at, 0.004);
+    if (s % 4 === 0) this.noise(o, 0.018, 0.05 + 0.05 * L, 'bandpass', 3100, 2600, at, 0.001, 4);
+    if (L > 0.55 && s % 2 === 0) this.bass(s % 8 === 6 ? 27 : 26, at, len * 1.4, 0.16 * L, 200 + 600 * L);
+    if (L > 0.8 && s % 8 === 4) this.filtered('sawtooth', hz(87), 0.5, 0.035, at, 5000, 0.05);
+  }
+
   /* ---------- score ---------- */
 
   /** Called every frame. mode: 'menu' | 'search' | 'hunt' | 'rest'; level 0..1 adds layers. */
@@ -353,6 +502,7 @@ export class Sfx {
 
   playStep(mode, i, at, len) {
     at = Math.max(0, at);
+    if (this.site) return this.playSite(mode, i, at, len);
     const o = this.musicBus, s = i % 16, ch = CHORDS[Math.floor(i / 16)], L = this.level;
     if (mode === 'menu' || mode === 'rest') {
       if (s === 0) this.pad(ch, at, len * 17, 0.05);

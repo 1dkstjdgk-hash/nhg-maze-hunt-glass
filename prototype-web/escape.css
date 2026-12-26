@@ -1,0 +1,1678 @@
+/* 봉쇄구역 (Escape mode) — Underground lockdown facility UI.
+   Scoped strictly to .escMenu / #hud.escActive / .escResult / .escOverlay so classic NHG stays unchanged. */
+:root {
+  --esc-bg: #090b0d;
+  --esc-scrim: rgba(8, 10, 13, 0.76);
+  --esc-scrim-hi: rgba(11, 14, 18, 0.88);
+  --esc-line: rgba(214, 222, 232, 0.16);
+  --esc-line-hi: rgba(214, 222, 232, 0.42);
+  --esc-fg: #e8edf2;
+  --esc-muted: #98a2ae;
+  --esc-red: #e03c31;
+  --esc-red-hi: #ff5c52;
+  --esc-ok: #54c48a;
+  --esc-cyan: #67c6e3;
+  --esc-amber: #e0a342;
+  --esc-u1: #ff4d3d;
+  --esc-u2: #ffae2b;
+  --esc-sans: "IBM Plex Sans KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --esc-mono: "IBM Plex Mono", "IBM Plex Sans KR", "Malgun Gothic", Consolas, monospace;
+}
+
+/* Loading card */
+.card.escLoadCard {
+  background: #0c0f13;
+  border: 1px solid var(--esc-line-hi);
+  border-radius: 2px;
+  color: var(--esc-fg);
+  box-shadow: none;
+  font-family: var(--esc-sans);
+}
+.escLoadCard h1 {
+  margin: 6px 0 8px;
+  font: 300 40px/1.15 var(--esc-sans);
+  letter-spacing: 0.22em;
+}
+.escLoadCard .lead {
+  color: var(--esc-muted);
+  margin: 0;
+  font-size: 14px;
+}
+
+.escMonoTag,
+.escMicro,
+.escMono {
+  font-family: var(--esc-mono);
+  letter-spacing: 0.08em;
+}
+
+.escMonoTag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--esc-muted);
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.escMicro {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--esc-muted);
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+   1. MENU (.escMenu) — Near-black full-screen scrim, 3D site dim behind
+   ========================================================================== */
+#overlay.escMenuWrap {
+  background: linear-gradient(90deg, rgba(6, 8, 11, 0.86) 0%, rgba(6, 8, 11, 0.6) 40%, rgba(6, 8, 11, 0) 62%);
+}
+
+.sheet.escMenu {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 222, 232, 0.28) transparent;
+  width: min(500px, 48%);
+  max-width: 520px;
+  background: rgba(8, 10, 13, 0.76);
+  color: var(--esc-fg);
+  border-right: 1px solid var(--esc-line);
+  box-shadow: none;
+  padding: 28px 32px 22px;
+  gap: 16px;
+  font-family: var(--esc-sans);
+}
+
+.escMenuMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--esc-line);
+}
+
+.escMenuRecord {
+  font: 600 11.5px/1 var(--esc-mono);
+  color: var(--esc-red-hi);
+  letter-spacing: 0.1em;
+}
+
+.escMenuHead h1 {
+  margin: 0;
+  font: 300 clamp(38px, 5.4vh, 52px)/1.05 var(--esc-sans);
+  letter-spacing: 0.24em;
+  color: var(--esc-fg);
+}
+
+.escRedRule {
+  width: 44px;
+  height: 2px;
+  background: var(--esc-red);
+  margin: 12px 0 10px;
+}
+
+.escMenuLead {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--esc-muted);
+  line-height: 1.45;
+}
+
+/* Two restrained role rows */
+.escRoleList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.escRoleRow {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.escRoleRow input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.escRoleBody {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--esc-line);
+  border-left: 2px solid transparent;
+  background: rgba(16, 20, 26, 0.56);
+  color: var(--esc-fg);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.escRoleRow:hover .escRoleBody {
+  background: rgba(24, 30, 38, 0.72);
+  border-color: var(--esc-line-hi);
+}
+
+.escRoleRow input:checked + .escRoleBody {
+  background: rgba(24, 29, 36, 0.88);
+  border-color: var(--esc-line-hi);
+  border-left: 3px solid var(--esc-red);
+}
+
+.escRoleRow input:focus-visible + .escRoleBody {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+.escRoleInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.escRoleCode {
+  font: 600 10.5px/1 var(--esc-mono);
+  color: var(--esc-muted);
+  letter-spacing: 0.12em;
+}
+
+.escRoleRow input:checked + .escRoleBody .escRoleCode {
+  color: var(--esc-red-hi);
+}
+
+.escRoleInfo b {
+  font: 600 18px/1.25 var(--esc-sans);
+  letter-spacing: 0.06em;
+  color: var(--esc-fg);
+}
+
+.escRoleInfo em {
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--esc-muted);
+}
+
+.escRoleLine {
+  width: 92px;
+  height: 52px;
+  flex: none;
+  color: #c5cfd9;
+  opacity: 0.78;
+}
+
+.escRoleRow input:checked + .escRoleBody .escRoleLine {
+  color: var(--esc-fg);
+  opacity: 1;
+}
+
+/* Primary start button + small difficulty */
+.escStartRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.escMenu button.escStartBtn {
+  flex: 1 1 170px;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 2px;
+  border: 1px solid var(--esc-red);
+  background: var(--esc-red);
+  color: #fff;
+  font: 600 16px/1 var(--esc-sans);
+  letter-spacing: 0.16em;
+}
+
+.escMenu button.escStartBtn:hover {
+  background: #c73228;
+  filter: none;
+}
+
+.escMenu button.escStartBtn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.escDiffWrap {
+  flex: none;
+}
+
+.escDiffWrap .seg {
+  display: flex;
+  gap: 3px;
+}
+
+.escDiffWrap .seg legend {
+  font: 600 10.5px/1 var(--esc-mono);
+  color: var(--esc-muted);
+  letter-spacing: 0.1em;
+  margin-bottom: 5px;
+}
+
+.escDiffWrap .seg span {
+  min-width: 46px;
+  padding: 0 10px;
+  line-height: 32px;
+  border-radius: 2px;
+  border: 1px solid var(--esc-line);
+  background: rgba(16, 20, 26, 0.72);
+  color: var(--esc-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.escDiffWrap .seg label:hover span {
+  border-color: var(--esc-line-hi);
+  color: var(--esc-fg);
+  background: rgba(24, 30, 38, 0.85);
+}
+
+.escDiffWrap .seg input:checked + span {
+  border-color: var(--esc-fg);
+  background: rgba(232, 237, 242, 0.14);
+  color: var(--esc-fg);
+}
+
+.escDiffWrap .seg input:focus-visible + span {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+/* Collapsed how-to-play & audio folds */
+.escMenuFold {
+  border-top: 1px solid var(--esc-line);
+}
+
+.escMenuFold summary {
+  padding: 9px 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--esc-muted);
+}
+
+.escMenuFold summary:hover,
+.escMenuFold[open] summary {
+  color: var(--esc-fg);
+}
+
+.escMenuFold summary:focus-visible {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+.escHowList {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--esc-fg);
+  display: grid;
+  gap: 4px;
+}
+
+.escMenuFold .slide {
+  min-height: 36px;
+  font-size: 12.5px;
+  color: var(--esc-fg);
+}
+
+.escMenuFold .slide output {
+  color: var(--esc-muted);
+  font-family: var(--esc-mono);
+}
+
+.escMenuFold input[type="range"] {
+  accent-color: var(--esc-red);
+}
+
+.escMenuFoot {
+  margin: auto 0 0;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--esc-muted);
+}
+
+.escMenuFoot button.link {
+  color: var(--esc-fg);
+  font-weight: 400;
+  text-decoration-color: rgba(232, 237, 242, 0.45);
+}
+
+.escMenuFoot button.link:focus-visible {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   2. IN-ROUND HUD (#hud.escActive) — Scoped overrides; classic mode untouched
+   ========================================================================== */
+#hud.escActive {
+  font-family: var(--esc-sans);
+  color: var(--esc-fg);
+}
+
+/* Keep #roundBox hidden in col 1 so #phaseBox stays centered in col 2 */
+#hud.escActive #roundBox {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Top timer: thin hairline strip, soft dark backing */
+#hud.escActive #phaseBox {
+  background: var(--esc-scrim);
+  border: 0;
+  border-top: 1px solid var(--esc-line-hi);
+  border-bottom: 1px solid var(--esc-line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 6px 20px 8px;
+  min-width: 170px;
+}
+
+#hud.escActive #phase {
+  font: 600 11px/1.2 var(--esc-mono);
+  letter-spacing: 0.14em;
+  color: var(--esc-muted);
+  text-transform: uppercase;
+}
+
+#hud.escActive #timer {
+  font: 400 34px/1 var(--esc-mono);
+  color: var(--esc-fg);
+  margin: 3px 0 6px;
+}
+
+#hud.escActive #timebarBox {
+  height: 2px;
+  border-radius: 0;
+  background: rgba(214, 222, 232, 0.16);
+}
+
+#hud.escActive #timebar {
+  background: var(--esc-fg);
+}
+
+#hud.escActive.urgent #timer {
+  color: var(--esc-red-hi);
+}
+
+#hud.escActive.urgent #timebar {
+  background: var(--esc-red);
+}
+
+/* Banner & big words: thin, wide, NO white glow */
+#hud.escActive #bannerMain {
+  font: 300 42px/1.1 var(--esc-sans);
+  letter-spacing: 0.22em;
+  color: var(--esc-fg);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+}
+
+#hud.escActive #bannerSub {
+  margin-top: 6px;
+  font: 400 15px/1.3 var(--esc-sans);
+  letter-spacing: 0.1em;
+  color: #cfd7e0;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.95);
+}
+
+#hud.escActive #big {
+  font: 300 92px/1 var(--esc-sans);
+  letter-spacing: 0.24em;
+  color: var(--esc-fg);
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.92);
+}
+
+#hud.escActive #big.kill {
+  font-size: 46px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--esc-red-hi);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95);
+}
+
+#hud.escActive #lockHint {
+  background: var(--esc-scrim-hi);
+  border: 1px solid var(--esc-line-hi);
+  border-radius: 2px;
+  color: var(--esc-fg);
+  font: 400 13px/1.2 var(--esc-sans);
+  letter-spacing: 0.08em;
+  padding: 7px 14px;
+}
+
+/* Red vignette flash when bitten */
+#hud.escActive #hurt {
+  background: radial-gradient(circle at 50% 50%, rgba(224, 60, 49, 0.08) 38%, rgba(196, 26, 20, 0.82) 100%);
+}
+
+#hud.escActive #vignette {
+  box-shadow: inset 0 0 0 2px var(--esc-red), inset 0 0 130px rgba(204, 34, 24, 0.52);
+}
+
+/* Feed: max 3 terse mono lines */
+#hud.escActive #feed {
+  gap: 4px;
+  margin-top: 26px;
+}
+
+#hud.escActive #feed .feedItem {
+  background: var(--esc-scrim);
+  border: 0;
+  border-right: 2px solid var(--esc-red);
+  border-radius: 0;
+  color: var(--esc-fg);
+  font: 400 12.5px/1.35 var(--esc-sans);
+  padding: 3px 9px;
+}
+
+#hud.escActive #feed .feedItem:nth-child(n + 4) {
+  display: none;
+}
+
+/* Viewport frame: subtle visor corners (runner) or CCTV corners + REC timecode (hunter) */
+#escHud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#escFrame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.escCorner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(214, 222, 232, 0.24);
+  border-style: solid;
+  border-width: 0;
+}
+
+#escHud.cam .escCorner {
+  width: 24px;
+  height: 24px;
+  border-color: rgba(214, 222, 232, 0.44);
+}
+
+.escCorner.tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+.escCorner.tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
+.escCorner.bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
+.escCorner.br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+
+.escRecBar {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  background: var(--esc-scrim);
+  border: 1px solid var(--esc-line);
+  font: 600 11px/1 var(--esc-mono);
+  letter-spacing: 0.1em;
+  color: var(--esc-fg);
+}
+
+.escRecDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--esc-red);
+  display: inline-block;
+}
+
+.escTc {
+  color: var(--esc-muted);
+  border-left: 1px solid var(--esc-line);
+  padding-left: 7px;
+}
+
+/* Telemetry strips (thin, almost transparent with soft dark backing) */
+.escBlock {
+  background: var(--esc-scrim);
+  border-left: 2px solid var(--esc-line-hi);
+  padding: 6px 10px;
+  color: var(--esc-fg);
+}
+
+.escRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.escIcon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.escIcon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.escIconLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.escMonoNum {
+  font: 600 16px/1 var(--esc-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#escLeft {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#escRight {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 224px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Compass near top centre (below #phaseBox) */
+#escCompass {
+  position: absolute;
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+}
+
+.escStrip.escCompassCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 10px;
+  background: var(--esc-scrim-hi);
+  border-top: 1px solid var(--esc-line-hi);
+  border-bottom: 1px solid var(--esc-line);
+  color: var(--esc-fg);
+}
+
+.escCompassCard.key {
+  border-top-color: var(--esc-amber);
+  color: var(--esc-amber);
+}
+
+.escCompassCard.exit {
+  border-top-color: var(--esc-ok);
+  color: var(--esc-ok);
+}
+
+.escCompassArrow {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+  background: currentColor;
+  clip-path: polygon(50% 4%, 92% 90%, 50% 66%, 8% 90%);
+}
+
+.escCompassCard b {
+  font: 600 13px/1 var(--esc-sans);
+  letter-spacing: 0.08em;
+  color: var(--esc-fg);
+}
+
+.escCompassCard .escMono {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--esc-muted);
+}
+
+/* Floor, perk & anomaly header */
+.escFloorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-left-color: var(--esc-fg);
+}
+
+.escFloorNum {
+  font: 600 16px/1 var(--esc-mono);
+  letter-spacing: 0.08em;
+  color: var(--esc-fg);
+  flex: none;
+}
+
+.escFloorTags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.escPerkTag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border: 1px solid var(--esc-line-hi);
+  color: var(--esc-fg);
+  line-height: 1.35;
+}
+
+.escTwistTag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border: 1px solid var(--esc-red);
+  color: var(--esc-red-hi);
+  line-height: 1.35;
+}
+
+/* Memo callout */
+.escMemo {
+  border-left-color: var(--esc-red);
+  word-break: keep-all;
+}
+
+.escMemo b {
+  display: block;
+  font: 600 13px/1.35 var(--esc-sans);
+  color: var(--esc-fg);
+}
+
+.escMemoTwist {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--esc-line);
+}
+
+.escMemoTwist em {
+  display: block;
+  font-style: normal;
+  font: 600 10.5px/1.2 var(--esc-mono);
+  letter-spacing: 0.08em;
+  color: var(--esc-red-hi);
+}
+
+.escMemoTwist span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #cfd7e0;
+}
+
+.escMemoReady {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--esc-muted);
+}
+
+.escMemoReady kbd,
+.escKeys kbd {
+  font: 600 10.5px/1 var(--esc-mono);
+  background: rgba(232, 237, 242, 0.1);
+  border: 1px solid var(--esc-line-hi);
+  border-radius: 2px;
+  padding: 2px 5px;
+  color: var(--esc-fg);
+  white-space: nowrap;
+}
+
+/* Keycard status */
+.escKeyBox {
+  border-left-color: var(--esc-amber);
+}
+
+.escKeyBox .escIcon {
+  color: var(--esc-amber);
+}
+
+.escKeyBox.open {
+  border-left-color: var(--esc-ok);
+}
+
+.escKeyBox.open .escIcon,
+.escKeyBox.open .escKeyBig {
+  color: var(--esc-ok);
+}
+
+.escKeyBig {
+  font: 600 16px/1 var(--esc-mono);
+  color: var(--esc-fg);
+}
+
+.escKeyPips {
+  display: flex;
+  gap: 4px;
+}
+
+.escKeyPip {
+  width: 14px;
+  height: 5px;
+  border: 1px solid rgba(224, 163, 66, 0.55);
+  display: block;
+}
+
+.escKeyPip.on {
+  background: var(--esc-amber);
+  border-color: var(--esc-amber);
+}
+
+/* Runner vitals */
+.escVitals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.escVitalBars {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.escVitalSeg {
+  flex: 1;
+  height: 6px;
+  border: 1px solid rgba(224, 60, 49, 0.42);
+  background: rgba(224, 60, 49, 0.08);
+  display: block;
+}
+
+.escVitalSeg.on {
+  background: var(--esc-red);
+  border-color: var(--esc-red);
+}
+
+.escSafeTag {
+  font: 600 11px/1 var(--esc-mono);
+  color: var(--esc-cyan);
+  white-space: nowrap;
+}
+
+/* Three runner status dots */
+.escDotsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.escDots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.escDot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--c, #88929e);
+  color: #090b0d;
+  display: grid;
+  place-items: center;
+  font: 600 12px/1 var(--esc-mono);
+}
+
+.escDot.me {
+  outline: 1.5px solid var(--esc-fg);
+  outline-offset: 2px;
+}
+
+.escDot.out {
+  background: var(--esc-ok);
+  color: #090b0d;
+}
+
+.escDot.dead {
+  background: rgba(152, 162, 174, 0.25);
+  border: 1px solid rgba(152, 162, 174, 0.5);
+  color: var(--esc-fg);
+}
+
+/* Core overload countdown */
+.escPower {
+  border-left-color: var(--esc-cyan);
+  color: var(--esc-cyan);
+}
+
+.escPower b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--esc-fg);
+}
+
+.escPower .escBar i {
+  background: var(--esc-cyan);
+}
+
+.escPower.blink {
+  animation: escPulse 0.35s infinite alternate;
+}
+
+@keyframes escPulse {
+  from { opacity: 1; }
+  to { opacity: 0.62; }
+}
+
+/* Hairline progress bar */
+.escBar {
+  height: 2px;
+  margin-top: 6px;
+  background: rgba(214, 222, 232, 0.16);
+  overflow: hidden;
+}
+
+.escBar i {
+  display: block;
+  height: 100%;
+  background: var(--esc-fg);
+  transform-origin: left;
+}
+
+.escBar.ready i {
+  background: var(--esc-ok);
+}
+
+/* Runner held equipment */
+.escSkillBlock {
+  border-left: 0;
+  border-right: 2px solid var(--esc-line-hi);
+}
+
+.escSkill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.escSkillGlyph {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--c, var(--esc-line-hi));
+  color: var(--c, var(--esc-fg));
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+}
+
+.escSkillText {
+  line-height: 1.25;
+}
+
+.escSkillText b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--esc-fg);
+}
+
+.escSkillText span {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--esc-muted);
+}
+
+/* Hunter blast door switches 1-5 */
+.escDoorPanel {
+  border-left-color: var(--esc-line-hi);
+}
+
+.escSwitches {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.escSwitch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border: 1px solid var(--esc-line);
+  background: rgba(18, 22, 28, 0.78);
+  color: var(--esc-muted);
+}
+
+.escSwitch .escLed {
+  width: 14px;
+  height: 2px;
+  background: rgba(152, 162, 174, 0.3);
+  display: block;
+}
+
+.escSwitch b {
+  font: 600 12px/1 var(--esc-mono);
+}
+
+.escSwitch.ready {
+  border-color: var(--esc-line-hi);
+  color: var(--esc-fg);
+}
+
+.escSwitch.ready .escLed {
+  background: var(--esc-ok);
+}
+
+.escSwitch.warn {
+  border-color: var(--esc-red);
+  background: rgba(224, 60, 49, 0.22);
+  color: #fff;
+}
+
+.escSwitch.warn .escLed {
+  background: var(--esc-red-hi);
+}
+
+.escSwitch.cd,
+.escSwitch.wait {
+  opacity: 0.45;
+}
+
+/* Hunter two controllable creature unit cards (unit 1 = #ff4d3d, unit 2 = #ffae2b) */
+.escUnits {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.escUnit {
+  --u: var(--esc-u1);
+  border-left: 0;
+  border-right: 3px solid var(--u);
+  padding: 6px 10px;
+}
+
+.escUnit.u2 {
+  --u: var(--esc-u2);
+}
+
+.escUnit.st-down {
+  opacity: 0.62;
+}
+
+.escUnit.st-chase {
+  background: rgba(18, 22, 28, 0.88);
+}
+
+.escUnit.st-ready,
+.escUnit.st-roar,
+.escUnit.st-charge {
+  background: rgba(24, 16, 16, 0.9);
+  box-shadow: inset 0 0 0 1px var(--u);
+}
+
+.escUnit.st-ready {
+  animation: escUnitPulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes escUnitPulse {
+  from { box-shadow: inset 0 0 0 1px var(--u); }
+  to { box-shadow: inset 0 0 0 2px var(--u), 0 0 14px rgba(255, 77, 61, 0.28); }
+}
+
+.escUnitHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.escUnitId {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.escMouseIc {
+  width: 14px;
+  height: 19px;
+  flex: none;
+  display: block;
+  color: var(--esc-fg);
+}
+
+.escUnitId b {
+  font: 600 13px/1 var(--esc-mono);
+  color: var(--u);
+}
+
+.escUnitBtn {
+  font-size: 11px;
+  color: var(--esc-muted);
+  white-space: nowrap;
+}
+
+.escUnitState {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--esc-fg);
+  white-space: nowrap;
+}
+
+.escUnit.st-ready .escUnitState,
+.escUnit.st-roar .escUnitState,
+.escUnit.st-charge .escUnitState {
+  color: var(--u);
+}
+
+.escUnitMeter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+}
+
+.escUnitMeter .escBar {
+  flex: 1;
+  margin-top: 0;
+  height: 3px;
+}
+
+.escUnitMeter .escBar i {
+  background: var(--u);
+}
+
+.escUnitCd {
+  font: 600 10.5px/1 var(--esc-mono);
+  color: var(--esc-muted);
+  min-width: 26px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fixed-position big "SPACE 돌진" signal at bottom center (never shifts map) */
+#escChargeReady {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.escChargeBanner {
+  --u: var(--esc-u1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  background: rgba(10, 12, 16, 0.92);
+  border: 2px solid var(--u);
+  color: var(--esc-fg);
+  animation: escChargeGlow 0.5s ease-in-out infinite alternate;
+}
+
+.escChargeBanner.u2 {
+  --u: var(--esc-u2);
+}
+
+@keyframes escChargeGlow {
+  from { box-shadow: 0 0 0 0 transparent; }
+  to { box-shadow: 0 0 22px rgba(255, 77, 61, 0.45); }
+}
+
+.escChargeBanner.u2 {
+  animation-name: escChargeGlow2;
+}
+
+@keyframes escChargeGlow2 {
+  from { box-shadow: 0 0 0 0 transparent; }
+  to { box-shadow: 0 0 22px rgba(255, 174, 43, 0.45); }
+}
+
+.escChargeUnit {
+  font: 600 12px/1 var(--esc-mono);
+  color: var(--u);
+  letter-spacing: 0.08em;
+}
+
+.escChargeBanner kbd {
+  font: 600 13px/1 var(--esc-mono);
+  padding: 4px 9px;
+  border-radius: 2px;
+  background: var(--u);
+  border: 1px solid var(--u);
+  color: #090b0d;
+  letter-spacing: 0.08em;
+}
+
+.escChargeBanner b {
+  font: 600 22px/1 var(--esc-sans);
+  letter-spacing: 0.16em;
+  color: #fff;
+}
+
+/* Controls hint */
+.escKeys {
+  border-left: 0;
+  border-right: 1px solid var(--esc-line);
+  font-size: 11px;
+  color: var(--esc-muted);
+  line-height: 1.75;
+}
+
+.escKeys div {
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   3. RESULTS (.escResult) — Terse incident report + plain equipment slots
+   ========================================================================== */
+#overlay.escOverlay {
+  background: rgba(5, 7, 10, 0.80);
+}
+
+.card.escResult {
+  width: min(600px, 100%);
+  padding: 24px 28px 22px;
+  border-radius: 2px;
+  border: 1px solid var(--esc-line-hi);
+  border-top: 2px solid var(--esc-fg);
+  background: #0c0f13;
+  color: var(--esc-fg);
+  box-shadow: none;
+  font-family: var(--esc-sans);
+}
+
+.card.escResult.fail {
+  border-top-color: var(--esc-red);
+}
+
+.card.escResult.pass {
+  border-top-color: var(--esc-ok);
+}
+
+.escResTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--esc-line);
+}
+
+.escResult .sub {
+  margin: 0;
+  font: 600 11px/1 var(--esc-mono);
+  letter-spacing: 0.1em;
+  color: var(--esc-muted);
+}
+
+.escStatusTag {
+  font: 600 11px/1 var(--esc-mono);
+  letter-spacing: 0.1em;
+}
+
+.escStatusTag.pass {
+  color: var(--esc-ok);
+}
+
+.escStatusTag.fail {
+  color: var(--esc-red-hi);
+}
+
+.escResult h2 {
+  margin: 0 0 6px;
+  font: 300 34px/1.1 var(--esc-sans);
+  letter-spacing: 0.18em;
+  color: var(--esc-fg);
+}
+
+.escResult.fail h2 {
+  color: var(--esc-red-hi);
+}
+
+.escResult .lead {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #cfd7e0;
+}
+
+.escBestRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--esc-muted);
+}
+
+.escBestRow b {
+  font-family: var(--esc-mono);
+  color: var(--esc-fg);
+}
+
+.escBestRow.newRec b {
+  color: var(--esc-ok);
+}
+
+.escRecordTag {
+  font: 600 10px/1 var(--esc-mono);
+  letter-spacing: 0.1em;
+  padding: 2px 6px;
+  border: 1px solid var(--esc-ok);
+  color: var(--esc-ok);
+}
+
+.escResStat {
+  margin: -6px 0 12px;
+  font-size: 13px;
+  color: var(--esc-muted);
+}
+
+.escResStat b {
+  font-family: var(--esc-mono);
+  color: var(--esc-fg);
+  font-weight: 600;
+}
+
+/* Three runners in one horizontal row */
+.escResRunners {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.escResPill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--esc-line);
+  background: rgba(20, 25, 32, 0.72);
+  min-width: 0;
+}
+
+.escResPill.me {
+  border-color: var(--esc-line-hi);
+}
+
+.escResPill.dead {
+  opacity: 0.65;
+}
+
+.escResPill b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--esc-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.escResPill > span:last-child {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--esc-muted);
+  white-space: nowrap;
+}
+
+.escResPill.out > span:last-child {
+  color: var(--esc-ok);
+}
+
+/* Plain equipment slots for perk choices */
+.escNextBox {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--esc-line);
+  background: rgba(16, 20, 26, 0.64);
+}
+
+.escNextHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+
+.escNextHead b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--esc-red-hi);
+}
+
+.escNextHead b.newFeat {
+  color: var(--esc-ok);
+}
+
+.escNextHead em {
+  font-style: normal;
+  font-size: 12.5px;
+  color: #cfd7e0;
+}
+
+.escOffers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+button.escOffer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  min-height: 0;
+  padding: 10px 11px;
+  border-radius: 2px;
+  border: 1px solid var(--esc-line-hi);
+  background: #12161c;
+  color: var(--esc-fg);
+  font: 400 12.5px/1.4 var(--esc-sans);
+}
+
+button.escOffer:hover {
+  border-color: var(--esc-fg);
+  background: #1a2029;
+  filter: none;
+}
+
+button.escOffer:focus-visible {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+button.escOffer.keep {
+  border-color: var(--esc-red);
+}
+
+.escOfferTop {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.escSlotCode {
+  font: 600 10px/1 var(--esc-mono);
+  letter-spacing: 0.08em;
+  color: var(--esc-muted);
+}
+
+.escSlotCode kbd {
+  font: 600 10px/1 var(--esc-mono);
+  background: rgba(232, 237, 242, 0.1);
+  border: 1px solid var(--esc-line-hi);
+  border-radius: 2px;
+  padding: 1px 4px;
+  color: var(--esc-fg);
+}
+
+.escKeepTag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  background: var(--esc-red);
+  color: #fff;
+  line-height: 1.3;
+}
+
+button.escOffer b {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--esc-fg);
+}
+
+button.escOffer > span {
+  font-size: 11.5px;
+  color: var(--esc-muted);
+  word-break: keep-all;
+}
+
+.escResult .btns button {
+  border-radius: 2px;
+  border: 1px solid var(--esc-line-hi);
+  font: 600 14px/1 var(--esc-sans);
+  letter-spacing: 0.1em;
+  min-height: 44px;
+}
+
+.escResult .btns button.go {
+  background: var(--esc-red);
+  border-color: var(--esc-red);
+  color: #fff;
+}
+
+.escResult .btns button.go:hover {
+  background: #c73228;
+  filter: none;
+}
+
+.escResult .btns button.ghost {
+  background: transparent;
+  color: var(--esc-fg);
+}
+
+.escResult .btns button.ghost:hover {
+  background: rgba(232, 237, 242, 0.08);
+  filter: none;
+}
+
+.escResult .btns button:focus-visible {
+  outline: 2px solid var(--esc-red-hi);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   4. COMPACT FIT FOR 960x540
+   ========================================================================== */
+@media (max-height: 620px), (max-width: 1080px) {
+  .sheet.escMenu {
+    width: min(440px, 50%);
+    padding: 16px 20px 14px;
+    gap: 10px;
+  }
+  .escMenuHead h1 {
+    font-size: 32px;
+  }
+  .escRedRule {
+    margin: 8px 0 6px;
+  }
+  .escMenuLead {
+    font-size: 12.5px;
+  }
+  .escRoleBody {
+    padding: 8px 10px 8px 12px;
+  }
+  .escRoleLine {
+    width: 74px;
+    height: 42px;
+  }
+  .escRoleInfo b {
+    font-size: 16px;
+  }
+  .escRoleInfo em {
+    font-size: 11.5px;
+  }
+  .escMenu button.escStartBtn {
+    min-height: 40px;
+    font-size: 14px;
+  }
+  .escDiffWrap .seg span {
+    line-height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .escMenuFold summary {
+    padding: 6px 0;
+    font-size: 12px;
+  }
+  .escHowList {
+    font-size: 11.5px;
+  }
+
+  #hud.escActive #top {
+    top: 8px;
+  }
+  #hud.escActive #phaseBox {
+    padding: 4px 14px 6px;
+    min-width: 148px;
+  }
+  #hud.escActive #phase {
+    font-size: 10px;
+  }
+  #hud.escActive #timer {
+    font-size: 26px;
+    margin: 2px 0 4px;
+  }
+  #escCompass {
+    top: 76px;
+  }
+  #escLeft {
+    left: 10px;
+    top: 10px;
+    width: 192px;
+    gap: 4px;
+  }
+  #escRight {
+    right: 10px;
+    bottom: 10px;
+    width: 204px;
+    gap: 4px;
+  }
+  .escBlock {
+    padding: 5px 8px;
+  }
+  .escFloorNum,
+  .escKeyBig,
+  .escMonoNum {
+    font-size: 14px;
+  }
+  .escRecBar {
+    top: 8px;
+    right: 12px;
+    font-size: 10px;
+  }
+  .escUnit {
+    padding: 5px 8px;
+  }
+  .escUnitBtn {
+    font-size: 10px;
+  }
+  .escUnitState {
+    font-size: 11px;
+  }
+  #escChargeReady {
+    bottom: 10px;
+  }
+  .escChargeBanner {
+    padding: 6px 14px;
+    gap: 8px;
+  }
+  .escChargeBanner b {
+    font-size: 17px;
+  }
+  .escResStat {
+    margin: -4px 0 8px;
+    font-size: 11.5px;
+  }
+  #hud.escActive #feed {
+    margin-top: 22px;
+  }
+
+  .card.escResult {
+    padding: 16px 20px 14px;
+  }
+  .escResTop {
+    padding-bottom: 7px;
+    margin-bottom: 8px;
+  }
+  .escResult h2 {
+    font-size: 26px;
+    margin-bottom: 4px;
+  }
+  .escResult .lead {
+    font-size: 12.5px;
+    margin-bottom: 6px;
+  }
+  .escBestRow {
+    margin-bottom: 8px;
+    font-size: 11.5px;
+  }
+  .escResRunners {
+    margin-bottom: 10px;
+    gap: 6px;
+  }
+  .escResPill {
+    padding: 5px 7px;
+  }
+  .escNextBox {
+    padding: 9px;
+    margin-bottom: 10px;
+  }
+  .escNextHead {
+    margin-bottom: 7px;
+  }
+  button.escOffer {
+    padding: 7px 8px;
+    gap: 4px;
+  }
+  button.escOffer b {
+    font-size: 13.5px;
+  }
+  button.escOffer > span {
+    font-size: 11px;
+  }
+  .escResult .btns button {
+    min-height: 38px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .escPower.blink,
+  .escUnit.st-ready,
+  .escChargeBanner {
+    animation: none;
+  }
+  .escRoleBody {
+    transition: none;
+  }
+}
+
+/* The hunter plays on the map: announcements sit above the bottom charge signal. */
+#hud.escActive.onmap #banner { top: auto; bottom: 68px; }
+#hud.escActive.onmap #bannerMain { font-size: 24px; letter-spacing: 0.16em; }
+#hud.escActive.onmap #bannerSub { margin-top: 2px; font-size: 13px; }
+#hud.escActive.onmap #big, #hud.escActive.onmap #big.kill { top: 40%; left: auto; right: 24px; width: 220px; font-size: 38px; }
